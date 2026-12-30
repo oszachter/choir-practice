@@ -26,6 +26,7 @@ const SITE = window.SITE = (() => {
   const parts = window.READER_FILES || [], MB = Math.round(parts.reduce((a, p) => a + p[2], 0) / 1e6);
   const at = p => `${base}player/reader/${p[0]}?h=${p[1]}`;
   const digest = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
+  async function readerLeft() { let n = 0; try { const c = await caches.open('reader'); for (const p of parts) if (!await c.match(at(p))) n += p[2]; } catch { return MB; } return Math.ceil(n / 1e6); } // MB still to download: after an update only the changed parts
   async function readerHere() { try { const c = await caches.open('reader'); for (const p of parts) if (!await c.match(at(p))) return false; return parts.length > 0; } catch { return false; } }
   async function readerGet(tell) {
     navigator.storage?.persist?.().catch(() => {});
@@ -45,8 +46,9 @@ const SITE = window.SITE = (() => {
   let agreed = false;
   async function readerOk() {
     if (agreed || await readerHere()) return true;
+    const left = await readerLeft(), some = left < MB - 1;
     return new Promise(ok => {
-      const d = box(`<h2>${T('Read PDFs and photos', 'קריאת PDF ותמונות')}</h2><p>${T(`This needs a one-time download of up to ${MB} MB, so use Wi-Fi. It stays on this device and then works offline.`, `נדרשת הורדה חד-פעמית של עד ${MB} מגה-בייט, ולכן כדאי להשתמש ב-Wi-Fi. ההורדה נשמרת במכשיר ואחר כך עובדת גם בלי אינטרנט.`)}</p><progress max="1" value="0" hidden></progress><p class="err" role="alert"></p><p class="btns"><button class="go">${T('Download', 'הורדה')}</button><button class="no">${T('Not now', 'לא עכשיו')}</button></p>`);
+      const d = box(`<h2>${T('Read PDFs and photos', 'קריאת PDF ותמונות')}</h2><p>${some ? T(`Part of the PDF reader is missing or has been improved. This downloads up to ${left} MB.`, `חלק מקורא ה-PDF חסר או השתפר. ההורדה היא עד ${left} מגה-בייט.`) : T(`This needs a one-time download of up to ${MB} MB, so use Wi-Fi. It stays on this device and then works offline.`, `נדרשת הורדה חד-פעמית של עד ${MB} מגה-בייט, ולכן כדאי להשתמש ב-Wi-Fi. ההורדה נשמרת במכשיר ואחר כך עובדת גם בלי אינטרנט.`)}</p><progress max="1" value="0" hidden></progress><p class="err" role="alert"></p><p class="btns"><button class="go">${T('Download', 'הורדה')}</button><button class="no">${T('Not now', 'לא עכשיו')}</button></p>`);
       const q = s => d.querySelector(s); let open = true;
       d.addEventListener('close', () => { open = false; ok(agreed); });
       q('.no').onclick = () => d.close();
@@ -108,7 +110,7 @@ const SITE = window.SITE = (() => {
     look(); let last = Date.now();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 6e5) { last = Date.now(); look(); } });
   }
-  return {added: () => api?.changed?.(), wireBackup, T, he, language, box, readerOk, readerHere, readerGet, readerDrop, MB, start, set hold(v) { hold = v; }};
+  return {added: () => api?.changed?.(), wireBackup, T, he, language, box, readerOk, readerHere, readerLeft, readerGet, readerDrop, MB, start, set hold(v) { hold = v; }};
 })();
 if (SITE.he()) { document.documentElement.lang = 'he'; document.documentElement.dir = 'rtl'; }
 addEventListener('DOMContentLoaded', () => document.querySelectorAll('.lang').forEach(b => { b.textContent = SITE.he() ? 'English' : 'עברית'; b.lang = SITE.he() ? 'en' : 'he'; b.onclick = () => SITE.language(SITE.he() ? 'en' : 'he'); }));

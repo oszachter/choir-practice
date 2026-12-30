@@ -202,7 +202,9 @@ function rebuild() { // after a new score, key or split
   if (!tk.loadData(tieOrder(withRests(cur, st)))) return say(L`This score could not be drawn.`);
   model = buildModel(tk, info, st.split, joins(cur, st));
   player.events = model.events; player.end = model.end; player.pos = pos;
-  model.channels.forEach(c => { c.set = {vol: 80, mute: false, solo: false, octave: cur.octave?.[c.name] || 0, sound: c.keys ? 'piano' : 'voice', ...st.ch[c.name]}; });
+  model.channels.forEach(c => { c.set = {vol: 80, mute: false, octave: cur.octave?.[c.name] || 0, sound: c.keys ? 'piano' : 'voice', ...st.ch[c.name]}; });
+  if (model.channels.some(c => c.set.solo)) model.channels.forEach(c => { c.set.mute ||= !c.set.solo; }); // from when Solo was a switch of its own
+  model.channels.forEach(c => { delete c.set.solo; });
   if (!model.channels.some(c => c.name === st.mine)) st.mine = (model.channels.find(c => !c.keys && /bass|barit/i.test(c.name)) || model.channels.find(c => !c.keys) || model.channels[0])?.name;
   if (!$('from').value) { $('from').value = model.measures[0]?.n; $('to').value = model.measures[Math.min(3, model.measures.length - 1)]?.n; }
   draw(); mixer(); labels(); setTempo(st.tempo); applyLoop(); showAt(pos);
@@ -241,7 +243,8 @@ function mixer() {
     const r = q('input'); r.value = c.set.vol; r.setAttribute('aria-label', L`${shown(c)} volume`); r.id = 'vol' + c.i;
     r.oninput = () => { c.set.vol = +r.value; mix(); };
     q('.m').onclick = () => { c.set.mute = !c.set.mute; mix(); };
-    q('.s').onclick = () => { c.set.solo = !c.set.solo; mix(); };
+    q('.s').onclick = () => { const undo = alone(c); for (const x of model.channels) x.set.mute = !undo && others(c).includes(x); mix(); };
+    q('.s').hidden = !others(c).length; q('.s').title = c.keys ? L`Mute all other parts` : L`Mute the other parts, but not the accompaniment`;
     q('.me').onclick = () => { st.mine = c.name; mix(); labels(); showAt(player.now()); };
     q('.me').hidden = model.channels.length < 2; q('.me').title = L`This is the part I sing`; q('.snd').title = L`Change the sound of this part`;
     q('.snd').onclick = () => { c.set.sound = c.set.sound === 'voice' ? 'piano' : 'voice'; mix(); };
@@ -254,13 +257,17 @@ function mixer() {
   }));
   mix();
 }
+// Solo is a quick way to set the mutes: the other singers go quiet and the accompaniment stays. After that every part can be muted or not as usual
+const others = c => model.channels.filter(x => x !== c && (c.keys || !x.keys));
+const alone = c => others(c).length > 0 && model.channels.every(x => x.set.mute === others(c).includes(x));
+$('unmute').onclick = () => { for (const c of model.channels) c.set.mute = false; mix(); };
 function mix() {
-  const solo = model.channels.some(c => c.set.solo);
-  player.setMix(model.channels.map(c => ({octave: c.set.octave, sound: c.set.sound, gain: c.set.mute || solo && !c.set.solo ? 0 : (c.set.vol / 80) ** 2 * .7})));
+  $('unmute').disabled = !model.channels.some(c => c.set.mute);
+  player.setMix(model.channels.map(c => ({octave: c.set.octave, sound: c.set.sound, gain: c.set.mute ? 0 : (c.set.vol / 80) ** 2 * .7})));
   for (const c of model.channels) {
     c.el.classList.toggle('mine', c.name === st.mine);
     c.el.querySelector('.m').setAttribute('aria-pressed', c.set.mute);
-    c.el.querySelector('.s').setAttribute('aria-pressed', c.set.solo);
+    c.el.querySelector('.s').setAttribute('aria-pressed', alone(c));
     c.el.querySelector('.me').setAttribute('aria-pressed', c.name === st.mine);
     c.el.querySelector('.oct').setAttribute('aria-pressed', !!c.set.octave);
     c.el.querySelector('.snd').textContent = c.set.sound === 'voice' ? L`♪ Voice` : L`♪ Piano`;

@@ -9,7 +9,7 @@ with zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED) as f:
     lic=next(SITE.parent.glob('homr-*.dist-info')); [f.write(p,'homr/licenses/'+p.name) for p in lic.rglob('*LICENSE*')]
 one=lambda g:next((W/'full').glob(g)).read_bytes()
 D=W/'node_modules'
-F={'worker.js':(S/'worker.js').read_bytes(),'onnxruntime.py':(S/'onnxruntime.py').read_bytes(),'pages.py':(S/'pages.py').read_bytes(),'lyrics.py':(S/'lyrics.py').read_bytes(),'homr.zip':z.getvalue(),
+F={'worker.js':(S/'worker.js').read_bytes(),'onnxruntime.py':(S/'onnxruntime.py').read_bytes(),'pages.py':(S/'pages.py').read_bytes(),'lyrics.py':(S/'lyrics.py').read_bytes(),'systems.py':(S/'systems.py').read_bytes(),'homr.zip':z.getvalue(),
  'pyodide.js':one('pyodide.js'),'pyodide.asm.mjs':one('pyodide.asm.mjs'),'pyodide.asm.wasm':one('pyodide.asm.wasm'),'python_stdlib.zip':one('python_stdlib.zip'),
  'lock.json':json.dumps({'info':json.loads(one('pyodide-lock.json'))['info'],'packages':{}}).encode(),
  'numpy.whl':one('numpy-2*.whl'),'opencv.whl':one('opencv*.whl'),'typing.whl':one('typing*.whl'),'pillow.whl':one('pillow-*.whl'),

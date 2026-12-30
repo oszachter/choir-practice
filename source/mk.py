@@ -50,7 +50,7 @@ HOME=frame('Choir practice','תרגול למקהלה','Practise your choir part 
  '''<script>
 { // the optional PDF reader
 const $ = i => document.getElementById(i), T = SITE.T; let here = false;
-const show = async () => { here = await SITE.readerHere(); $('reader').disabled = false; $('reader').className = here ? '' : 'go'; $('reader').textContent = here ? T('Remove from this device', 'הסרה מהמכשיר') : T(`Download (up to ${SITE.MB} MB)`, `הורדה (עד ${SITE.MB} מגה-בייט)`); $('readerMsg').textContent = here ? T('Ready on this device.', 'מוכן במכשיר הזה.') : ''; };
+const show = async () => { here = await SITE.readerHere(); const left = here ? 0 : await SITE.readerLeft(); $('reader').disabled = false; $('reader').className = here ? '' : 'go'; $('reader').textContent = here ? T('Remove from this device', 'הסרה מהמכשיר') : T(`Download (up to ${left} MB)`, `הורדה (עד ${left} מגה-בייט)`); $('readerMsg').textContent = here ? T('Ready on this device.', 'מוכן במכשיר הזה.') : ''; };
 $('reader').onclick = async () => {
   $('reader').disabled = true;
   if (here) { await SITE.readerDrop(); return show(); }
@@ -71,7 +71,7 @@ S=[('phone','Put it on your phone','להתקין בטלפון',f'''<div class="t
 ('part','Practise your part','לתרגל את הקול שלך',f'''<div class="pair"><div><dl class="keys">'''+''.join(f'<dt>{b(a,c)}</dt><dd>{b(d,e)}</dd>' for a,c,d,e in [
  ('Parts','קולות','On a phone, opens the list of voices. On a computer it is always at the side.','בטלפון, פותח את רשימת הקולות. במחשב היא תמיד בצד.'),
  ('Mine','הקול שלי','Marks the part you sing. Its notes light up in pink, and its name shows in large letters.','מסמן את הקול שלך. התווים שלו נצבעים בוורוד ושם התו מופיע בגדול.'),
- ('Slider, Mute, Solo','מחוון, השתקה, סולו','Volume of each voice, silence it, or hear it alone.','עוצמה לכל קול, השתקה שלו, או השמעה שלו לבד.'),
+ ('Slider, Mute, Solo','מחוון, השתקה, סולו','The slider sets the volume of each voice, and Mute silences it. Solo mutes the other singers and leaves the accompaniment on. “Unmute all” brings everyone back.','המחוון קובע את העוצמה של כל קול, והשתקה משתיקה אותו. סולו משתיק את שאר הזמרים ומשאיר את הליווי. ״ביטול כל ההשתקות״ מחזיר את כולם.'),
  ('Octave lower','אוקטבה למטה','For low voices written in treble clef.','לקולות נמוכים שכתובים במפתח סול.'),
  ('Split','פיצול','Separates two voices that share one staff.','מפריד בין שני קולות שכתובים על אותה חמשה.')])+f'''</dl></div><figure><img src="guide-player.png" width="390" height="780" class="en" alt="The player on a phone with the current note lit up"><img src="guide-player-he.png" width="390" height="780" class="he" alt="הנגן בטלפון, והתו הנוכחי מסומן"></figure></div>'''),
 ('move','Jump, slow down, repeat','לדלג, להאט, לחזור','<dl class="keys">'+''.join(f'<dt>{b(a,c)}</dt><dd>{b(d,e)}</dd>' for a,c,d,e in [

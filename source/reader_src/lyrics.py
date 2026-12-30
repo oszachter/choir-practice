@@ -271,7 +271,9 @@ def syllables(words):
     out = []
     line = ''.join(w[0] for w in words)
     clear = sum(w[1] > 50 for w in words) > max(2, .25 * len(words)) or len(line) > 15 and len(re.findall(r"[^\W\d_]|[-',.]", line)) > .85 * len(line)
-    for text, sure, at in words:
+    for w, (text, sure, at) in enumerate(words):
+        if text in ('2', 'x2', '®', 'z', 'Z', '@', '&') and [set(x[0]) <= set(DASH) for x in words[w + 1:w + 2]] == [True]:
+            text, sure = 'æ', 99  # "æ - ter - nam": no language knows this letter
         text = re.sub(r'(?<=[^\W\d_])[._](?=[^\W\d_])', '-', text).replace('’', "'").replace('‘', "'").replace('`', "'").replace('”', '"').replace('“', '"')
         core = re.sub(r"^\W+|\W+$", '', text.replace('_', ' '))
         if not core:

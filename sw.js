@@ -1,7 +1,7 @@
 // Keeps the app on the device so it opens without internet. build.py fills in the file lists.
 // Only the app's own files are kept and replaced here. People's scores and settings are stored elsewhere and are never touched.
 'use strict';
-const VERSION = '2af0ccefd4', FILES = {
+const VERSION = '8556b1a10a', FILES = {
  "add.html": "bfd4ea9e1180ef77",
  "add.js": "554b66d3c6ea86d5",
  "box.css": "0c5937b2319e275b",
@@ -10,30 +10,30 @@ const VERSION = '2af0ccefd4', FILES = {
  "fonts/frank-ruhl-libre-latin-wght-normal.woff2": "ea9b8f1ada8bbc01",
  "guide-player-he.png": "4b6b2da4f0d943da",
  "guide-player.png": "f56ffe76b5a39f5a",
- "guide.html": "dcb6e5d11a81a7e5",
+ "guide.html": "aafe4ed1b7c9cc5f",
  "icon-180.png": "8d7bb3dfee414bf3",
  "icon-192.png": "fb7600ddb2190388",
  "icon-512.png": "fe029d3aac2137e2",
- "index.html": "8d93029786172f71",
+ "index.html": "6264c3ef52aa111e",
  "licences.html": "f13120d129b09bf2",
  "manifest.webmanifest": "ca4b49e8289104cc",
- "player/app.js": "7255d9b9e5125cc9",
+ "player/app.js": "998ea6fd876bb64d",
  "player/audio.js": "3793afd217061113",
- "player/index.html": "9a98c2dd5a5bb196",
- "player/lang.js": "ee47419eedaaa1ff",
+ "player/index.html": "3c6317b271e743c9",
+ "player/lang.js": "f75bab15fbc33e02",
  "player/pdf.js": "7ad3937e81f5de91",
- "player/reader.js": "93aaa53b718952cb",
+ "player/reader.js": "2afd2b8612498b60",
  "player/samples.js": "232441b4043ce7ad",
  "player/score.js": "e2ec72a2ff00a602",
  "player/scores.js": "96cc6ddec3b57415",
  "player/verovio.js": "379bc9cddd4eec7b",
- "site.js": "098ea08eeb0cfd61",
+ "site.js": "c83ab7f73c4e3871",
  "style.css": "d79188dd7b141f97",
- "version.js": "633b2a349106afe9",
+ "version.js": "3f4d4fa61cf6789c",
  "warmup.html": "343a4097766c8aa0",
  "warmup.js": "7810c8fdb5b81e70"
 }, READER = {
- "player/reader/part-00.js": "d24bb91f42ed02e9",
+ "player/reader/part-00.js": "05dfe0b1cb52a9cd",
  "player/reader/part-01.js": "8327fb19f00ce8ce",
  "player/reader/part-02.js": "a6a680ceb67851d7",
  "player/reader/part-03.js": "d7c993891f782620",

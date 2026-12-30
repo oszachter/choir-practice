@@ -30,7 +30,7 @@
 <script>
 { // the optional PDF reader
 const $ = i => document.getElementById(i), T = SITE.T; let here = false;
-const show = async () => { here = await SITE.readerHere(); $('reader').disabled = false; $('reader').className = here ? '' : 'go'; $('reader').textContent = here ? T('Remove from this device', 'הסרה מהמכשיר') : T(`Download (up to ${SITE.MB} MB)`, `הורדה (עד ${SITE.MB} מגה-בייט)`); $('readerMsg').textContent = here ? T('Ready on this device.', 'מוכן במכשיר הזה.') : ''; };
+const show = async () => { here = await SITE.readerHere(); const left = here ? 0 : await SITE.readerLeft(); $('reader').disabled = false; $('reader').className = here ? '' : 'go'; $('reader').textContent = here ? T('Remove from this device', 'הסרה מהמכשיר') : T(`Download (up to ${left} MB)`, `הורדה (עד ${left} מגה-בייט)`); $('readerMsg').textContent = here ? T('Ready on this device.', 'מוכן במכשיר הזה.') : ''; };
 $('reader').onclick = async () => {
   $('reader').disabled = true;
   if (here) { await SITE.readerDrop(); return show(); }
