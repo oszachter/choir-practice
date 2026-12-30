@@ -1,0 +1,4 @@
+---
+layout: null
+---
+[{% for f in site.static_files %}{% if f.path contains '/scores/choir-scores-' %}{{ f.name | jsonify }},{% endif %}{% endfor %}""]

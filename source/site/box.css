@@ -1,0 +1,6 @@
+dialog.box{border:0;border-radius:14px;padding:22px;width:min(440px,calc(100vw - 32px));color:light-dark(#24121a,#f5e9ee);background:light-dark(#fff,#1d1217);box-shadow:0 12px 50px #0007}
+dialog.box::backdrop{background:#2a0a1899}
+dialog.box h2{font:600 24px/1.2 Georgia,serif;margin:0 0 8px}dialog.box p{margin:8px 0}
+dialog.box label{display:block;font-weight:600;margin-top:12px}dialog.box input{width:100%;min-height:46px;font-size:17px;border:1px solid #8d7480;border-radius:8px;background:transparent;padding:0 12px}
+dialog.box progress{width:100%;accent-color:#d3125a}dialog.box .err{min-height:1.4em}
+dialog.box .btns{display:flex;gap:8px;flex-wrap:wrap}dialog.box .go{background:#641234;border-color:#641234;color:#fff}

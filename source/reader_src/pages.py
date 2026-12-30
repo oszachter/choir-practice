@@ -1,0 +1,391 @@
+# Reads sheet music pages with homr (https://github.com/liebharc/homr, AGPL-3.0 with exceptions, see homr/licenses).
+# read() turns one page into symbols, so that pages can be read side by side; finish() makes one score of all of them.
+import collections
+import gzip
+import itertools
+import pickle
+import sys
+import types
+import xml.etree.ElementTree as ET
+from concurrent.futures import Future
+from fractions import Fraction
+
+import cv2
+import numpy as np
+
+try:
+    import js
+    sys.path.insert(0, '/lib/homr_pkg')
+except ImportError:  # run outside the browser, for tests
+    js = None
+
+
+def _title(*_):
+    f = Future()
+    f.set_result('')
+    return f
+
+
+# Not needed in the browser: title reading, downloads, PDF drawing (the page does that)
+sys.modules['homr.title_detection'] = types.SimpleNamespace(detect_title=_title, download_ocr_weights=lambda: None)
+sys.modules['homr.download_utils'] = types.SimpleNamespace()
+sys.modules['homr.pdf_utils'] = types.SimpleNamespace(render_pdf_to_image=None)
+
+import lyrics  # noqa: E402
+from homr import main as homr_main  # noqa: E402
+from homr.autocrop import autocrop  # noqa: E402
+
+from homr import music_xml_generator as gen  # noqa: E402
+from homr import staff_parsing as sp  # noqa: E402
+from homr.system_repair import _layout  # noqa: E402
+from homr.transformer.vocabulary import (  # noqa: E402
+    EncodedSymbol,
+    _flatten_chords,
+    _flatten_measures,
+    _group_into_chords,
+    _group_into_measures,
+)
+from homr.music_xml import builder, tokens, writer  # noqa: E402
+
+homr_main.Debug.write_teaser = lambda *_: None
+CONFIG = homr_main.ProcessingConfig(False, False, False, False, -1, False, False, False, False)
+
+
+def progress(done, total):
+    if js:
+        js.tellStaff(done, total)
+
+
+# ---------- layouts: which staffs of a system are which part
+def common_layout(layouts):
+    """The shortest layout (single staff False, grand staff True) that every layout is a part of."""
+    result = ()
+    for b in sorted(set(layouts), key=lambda x: (-len(x), x)):
+        a, best = result, {}
+
+        def scs(i, j):
+            if (i, j) not in best:
+                if i == len(a) or j == len(b):
+                    best[i, j] = a[i:] + b[j:]
+                elif a[i] == b[j]:
+                    best[i, j] = (a[i],) + scs(i + 1, j + 1)
+                else:
+                    best[i, j] = min((a[i],) + scs(i + 1, j), (b[j],) + scs(i, j + 1), key=len)
+            return best[i, j]
+
+        result = scs(0, 0)
+    return result
+
+
+def slots(row, layout):
+    """Every way in which the staffs of a system can be parts of the layout."""
+    return [c for c in itertools.combinations(range(len(layout)), len(row)) if all(layout[k] == g for k, g in zip(c, row, strict=True))]
+
+
+def clef_of(symbols):
+    return [s.rhythm for s in sp._leading_signs(symbols, ('clef',)) if s.rhythm != 'chord']
+
+
+def assign(systems, layout):
+    """Which parts each system shows. Where the page leaves it open, the clefs decide, then who sings elsewhere."""
+    options = [slots(row, layout) for _, row, _ in systems]
+    clef, sings = {}, set()
+    for (_, _, vs), o in zip(systems, options, strict=True):
+        if len(o) == 1:
+            for k, v in zip(o[0], vs, strict=True):
+                clef.setdefault(k, clef_of(v))
+                if any(s.rhythm.startswith('note') for s in v):
+                    sings.add(k)
+
+    out, before = [], set()  # before: who sang in the system above, as a solo usually goes on
+    for (_, _, vs), o in zip(systems, options, strict=True):
+        best = max(o, key=lambda c: sum(3 * (k in clef and clef[k] == clef_of(v)) + (k in sings) + (k in before) for k, v in zip(c, vs, strict=True)))
+        out.append(best)
+        before = {k for k, v in zip(best, vs, strict=True) if any(s.rhythm.startswith('note') for s in v)}
+    return out
+
+
+# ---------- one page
+class Read(Exception):
+    pass
+
+
+def parse_staffs(debug, staffs, image, config, selected_staff=-1, page_to_input_image=sp.identity):
+    """Like homr's own, but keeps the systems apart: one (layout, symbols of each staff) per system."""
+    regions = sp.StaffRegions(staffs)
+    total, i, out = sum(len(r.staffs) for r in staffs), 0, []
+    progress(0, total)
+    for r, row in enumerate(staffs):
+        voices = []
+        for staff in row.staffs:
+            voices.append(sp.parse_staff_image(debug, i, staff, image, regions, config, page_to_input_image))
+            i += 1
+            progress(i, total)
+        if any(voices):
+            out.append((r, (_layout(row), voices)))
+    try:
+        words = lyrics.find(parse_staffs.image, staffs, page_to_input_image, parse_staffs.ocr) if parse_staffs.ocr else []
+    except Exception as e:  # the notes are worth having without the words
+        print('lyrics:', repr(e), file=sys.stderr)
+        words = []
+    raise Read([(*s, words[r] if words else None) for r, s in out])
+
+
+parse_staffs.ocr = None
+homr_main.parse_staffs = parse_staffs
+
+
+def with_words(make):
+    """The words belong to the first note of a chord."""
+    def note_chord(self, chord):
+        notes = make(self, chord)
+        for staff in {n.staff for n in notes}:
+            found = [s.words for s in chord.symbols if hasattr(s, 'words') and builder.get_staff(s) == staff]
+            first = next((n for n in notes if n.staff == staff and n.pitch is not None), None)
+            if found and first:
+                first.words = found[0]
+        return notes
+    return note_chord
+
+
+def write_words(write):
+    def note(parent, n, *more):
+        write(parent, n, *more)
+        for verse, (text, joined) in sorted((getattr(n, 'words', None) or {}).items()):
+            x = ET.SubElement(parent[-1], 'lyric', number=str(verse), name=str(n.staff), more=str(int(joined)))
+            ET.SubElement(x, 'syllabic')
+            ET.SubElement(x, 'text').text = text
+    return note
+
+
+builder.PartBuilder.note_chord = with_words(builder.PartBuilder.note_chord)
+writer._note = write_words(writer._note)
+
+
+def read_page(image):
+    parse_staffs.image = image
+    homr_main.cv2 = types.SimpleNamespace(**{k: getattr(cv2, k) for k in dir(cv2)})
+    homr_main.cv2.imread = lambda *_: image.copy()
+    try:
+        homr_main.process_image('/tmp/page.png', CONFIG, gen.XmlGeneratorArguments(False, None, None))
+    except Read as r:
+        return r.args[0]
+    except homr_main.NoStaffDetectedError:
+        return []
+
+
+def js_ocr(images, lang):
+    packed = js.languageFile(lang)
+    if packed:
+        js.addLanguage(lang, js.Uint8Array.new(gzip.decompress(packed.to_py())))
+    lines = js.readLine
+    out = []
+    for m in images:
+        out.append(lines(js.Uint8Array.new(b'P5 %d %d 255\n' % (m.shape[1], m.shape[0]) + m.tobytes()), lang).to_py())
+    return out
+
+
+def read(rgba, width, height, is_pdf):
+    parse_staffs.ocr = js_ocr
+    a = np.frombuffer(rgba.to_py(), np.uint8).reshape(height, width, 4)
+    image = cv2.cvtColor(a, cv2.COLOR_RGBA2BGR)
+    return js.Uint8Array.new(pickle.dumps(read_page(autocrop(image) if is_pdf else image)))
+
+
+# ---------- one system: every part must have the same number of bars, or the parts drift apart
+def is_end(chord):
+    return 'barline' in chord[0].rhythm or 'repeat' in chord[0].rhythm
+
+
+def bar_length(measure):
+    end = Fraction(0)
+    for g in tokens.group_into_chords(_flatten_chords([c for c in measure if not is_end(c)])):
+        if g.is_notes():
+            end = max([end, *(g.start + tokens.length(s) for s in g.timed())])
+    return end
+
+
+def rest_bar(grand):
+    return [[EncodedSymbol('measureRest', position=p) for p in (('upper', 'lower') if grand else ('upper',))], [EncodedSymbol('barline')]]
+
+
+def has_music(measure):
+    return any(s.rhythm.startswith(('note', 'rest', 'measureRest')) for c in measure for s in c)
+
+
+def tidy_system(layout, voices):
+    """Joins bars that a stray line cut in two, and fills up parts where a bar is still missing."""
+    bars = []
+    for v in voices:
+        ms = _group_into_measures(_group_into_chords(v))
+        if len(ms) > 1 and not has_music(ms[-1]):  # e.g. a courtesy key after the last barline
+            ms[-2:] = [ms[-2] + ms[-1]]
+        elif ms and not is_end(ms[-1][-1]):
+            ms[-1] = ms[-1] + [[EncodedSymbol('barline')]]
+        bars.append(ms)
+    long_rest = any(s.rhythm.startswith('rest_') and s.rhythm.endswith('m') for v in voices for s in v)
+    if len({len(b) for b in bars}) > 1 and not long_rest:
+        usual = collections.Counter(n for b in bars for n in map(bar_length, b) if n).most_common(1)
+        usual = usual[0][0] if usual else Fraction(1)
+        least = min(map(len, bars))
+        for b in bars:
+            i = 0
+            while len(b) > least and i + 1 < len(b):
+                x, y = bar_length(b[i]), bar_length(b[i + 1])
+                if x and y and x + y == usual:
+                    b[i:i + 2] = [[c for c in b[i] if not is_end(c)] + b[i + 1]]
+                i += 1
+        most = max(map(len, bars))
+        for b, grand in zip(bars, layout, strict=True):
+            i = 0
+            while len(b) < most and i < len(b):  # a barline was missed: cut where the bar is full
+                if bar_length(b[i]) == 2 * usual:
+                    for k in range(1, len(b[i])):
+                        if bar_length(b[i][:k]) == usual:
+                            b[i:i + 1] = [b[i][:k] + [[EncodedSymbol('barline')]], b[i][k:]]
+                            break
+                i += 1
+            b.extend(rest_bar(grand) for _ in range(most - len(b)))
+    return [_flatten_chords(_flatten_measures(b)) for b in bars]
+
+
+# ---------- the whole score
+def merged_staffs(placed, layout, clef):
+    """
+    Two voices often have a staff each where they differ, e.g. Bass 1 and Bass 2, and one staff where they sing
+    together. Lists (system, hidden part, part whose staff it may share, whether that is likely).
+    """
+    out = []
+    for s, (_, at, _) in enumerate(placed):
+        singles = [k for k, grand in enumerate(layout) if not grand]
+        hidden, shown, found = [k for k in singles if k not in at], [k for k in singles if k in at], []
+        for k in hidden:
+            near = []
+            for step in (-1, 1):
+                j = k + step
+                while j in singles and clef.get(j) == clef.get(k):
+                    if j in at:
+                        near.append((abs(j - k), j))
+                        break
+                    j += step
+            if near:
+                found.append((k, min(near)[1]))
+        for k, j in found:
+            block = [x for x in singles if clef.get(x) == clef.get(k)]
+            # A treble staff among three can also be a soloist who rests
+            likely = len(found) == len(hidden) and len(shown) > 1 and (clef[k] != ['clef_G2'] or len(block) % 2 == 0)
+            out.append((s, k, j, likely))
+    return out
+
+
+def shared_bars(root, merged, systems):
+    """The same per part, with the bars counted from 0."""
+    of, s = [], 0
+    for i, m in enumerate(root.find('part').findall('measure')):
+        s += i > 0 and m.find('print') is not None
+        of.append(s)
+    if s != systems - 1:
+        return []
+    out = {}
+    for s, k, j, likely in merged:
+        out.setdefault((k, j, likely), []).extend(i for i, x in enumerate(of) if x == s)
+    return [{'part': k, 'with': j, 'on': likely, 'bars': bars} for (k, j, likely), bars in out.items()]
+
+
+def name_parts(root, layout, clef):
+    """Choir names from the clefs, where they are clear."""
+    singles = [k for k, grand in enumerate(layout) if not grand]
+    kinds = [(clef.get(k) or [''])[0] for k in singles]
+    treble, tenor, bass = (kinds.count(c) for c in ('clef_G2', 'clef_G2_8vb', 'clef_F4'))
+    if len(singles) < 3 or treble + tenor + bass != len(singles) or kinds != sorted(kinds, key=['clef_G2', 'clef_G2_8vb', 'clef_F4'].index):
+        return
+    if not tenor and bass and treble == 3:
+        high = ['Soprano', 'Alto', 'Tenor']
+    elif treble <= 4 and (tenor or not bass or treble <= 2):
+        high = [[], ['Soprano'], ['Soprano', 'Alto'], ['Soprano', 'Soprano', 'Alto'], ['Soprano', 'Soprano', 'Alto', 'Alto']][treble]
+    else:
+        return
+    names = high + ['Tenor'] * tenor + ['Bass'] * bass
+    tags = root.findall('part-list/score-part/part-name')
+    for i, (k, name) in enumerate(zip(singles, names, strict=True)):
+        tags[k].text = name + (f' {names[:i + 1].count(name)}' if names.count(name) > 1 else '')
+
+
+def finish_pages(pages, title):
+    systems = [(n, *s[:2], s[2] if len(s) > 2 else None) for n, page in enumerate(pages) for s in page]
+    if not systems:
+        return '', {}
+    layout = common_layout([row for _, row, *_ in systems])
+    voices = [collections.defaultdict(list) for _ in layout]
+    clefs = {}
+    placed = []
+    for (n, row, vs, words), at in zip(systems, assign([s[:3] for s in systems], layout), strict=True):
+        for v, staff in zip(vs, words or []):
+            lyrics.align(v, staff)
+        vs = tidy_system(row, vs)
+        if words:
+            lyrics.share(vs, row)
+        placed.append((n, at, vs))
+        for k, v in zip(at, vs, strict=True):
+            clefs.setdefault(k, sp._leading_signs(v, ('clef',)))
+    merged = merged_staffs(placed, layout, {k: clef_of(v) for k, v in clefs.items()})
+    partner = {(s, k): j for s, k, j, _ in merged}
+    for s, (n, at, vs) in enumerate(placed):
+        for k, grand in enumerate(layout):
+            shown = k if k in at else partner.get((s, k))
+            v = vs[at.index(shown)] if shown is not None else sp._measure_rests_like(vs[0], grand, clefs.get(k))
+            voices[k][n] += [*v, EncodedSymbol('newline')]
+    root = gen.generate_xml(gen.XmlGeneratorArguments(False, None, None), [[x for page in v.values() for x in sp._clean_up_voice(page)] for v in voices], title)
+    name_parts(root, layout, {k: clef_of(v) for k, v in clefs.items()})
+    lyrics.write(root)
+    unsure = check(root)
+    return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in systems}) > 1}
+
+
+def check(root):
+    """Drops slurs without an end, and lists the bars in which some voice doesn't fill its time signature."""
+    odd = set()
+    for part in root.iter('part'):
+        measures, div, want = part.findall('measure'), 1, None
+        opened, force, lengths = {}, {}, []
+        for i, m in enumerate(measures):
+            t = longest = Fraction(0)
+            for e in m:
+                if e.tag == 'attributes':
+                    div = int(e.findtext('divisions') or div)
+                    for c in [*e.findall('clef'), *e.findall('key'), *e.findall('time')]:  # repeated on every new page
+                        k, v = (c.tag, c.get('number')), [(x.tag, x.text) for x in c]
+                        if force.get(k) == v:
+                            e.remove(c)
+                        force[k] = v
+                    if e.find('time') is not None:
+                        want = Fraction(4 * int(e.findtext('time/beats')), int(e.findtext('time/beat-type')))
+                elif e.tag in ('backup', 'forward', 'note') and e.find('chord') is None and e.find('grace') is None:
+                    d = Fraction(int(e.findtext('duration')), div)
+                    t += -d if e.tag == 'backup' else d
+                    longest = max(longest, t)
+                for n in e.iter('notations'):
+                    for s in n.findall('slur'):
+                        k = (e.findtext('staff'), s.get('number'))
+                        if s.get('type') == 'start':
+                            if k in opened:
+                                opened[k][0].remove(opened[k][1])
+                            opened[k] = (n, s, i)
+                        elif k in opened and i - opened[k][2] < 9:
+                            del opened[k]
+                        else:
+                            n.remove(s)
+            lengths.append((longest, want if m.find('note/pitch') is not None else longest))  # the length of an empty bar can't be heard
+        for i, (n, want) in enumerate(lengths):
+            if want and n != want and not (n < want and i in (0, len(measures) - 1)):
+                # A bar may be divided by a double barline: 3 + 1 beats
+                if not any(0 <= j < len(lengths) and lengths[j][0] + n == want for j in (i - 1, i + 1)):
+                    odd.add(i + 1)
+        for n, s, _ in opened.values():
+            n.remove(s)
+    return sorted(odd)
+
+
+def finish(pages, title):
+    xml, notes = finish_pages([pickle.loads(p.to_py()) for p in pages], title)
+    return xml, js.JSON.parse(__import__('json').dumps(notes))

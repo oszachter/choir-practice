@@ -1,0 +1,1 @@
+window.READER_PARTS=14;

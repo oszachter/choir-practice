@@ -1,0 +1,6 @@
+What the reader is made of:
+- homr 1.0.0, https://github.com/liebharc/homr: program code AGPL-3.0 with exceptions, model weights CC BY-SA 4.0. The weights were stored in half precision here, not otherwise changed. Its Python source is inside (homr.zip); our changes are in source/reader_src/pages.py.
+- Pyodide (MPL-2.0), NumPy (BSD-3-Clause), OpenCV (Apache-2.0), Pillow (MIT-CMU), typing_extensions (PSF-2.0)
+- ONNX Runtime Web (MIT)
+- pdf.js (Apache-2.0), with OpenJPEG (BSD-2-Clause), PDFium JBIG2 and QCMS (see the pdf.js package)
+- Tesseract (Apache-2.0) as tesseract.js-core (Apache-2.0), with Leptonica (BSD-2-Clause), and its language data (Apache-2.0), packed by @tesseract.js-data (MIT)

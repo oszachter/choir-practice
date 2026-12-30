@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add choir scores</title>
+<meta name="description" content="For the person who looks after the choir folder.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#641234">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Choir">
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="box.css">
+<script src="version.js"></script><script src="folder.js"></script><script src="site.js"></script>
+<script>if (SITE.he()) document.title = 'הוספת תווי מקהלה';</script>
+</head>
+<body>
+<div class="top"><nav class="in"><a href="index.html"><span class="en">Choir practice</span><span class="he" lang="he">תרגול למקהלה</span></a><a href="player/index.html"><span class="en">Player</span><span class="he" lang="he">נגן</span></a><a href="warmup.html"><span class="en">Warm-up</span><span class="he" lang="he">חימום</span></a><a href="guide.html"><span class="en">Guide</span><span class="he" lang="he">מדריך</span></a><button class="lang" id="lang">עברית</button></nav>
+<div class="in" style="padding-block:20px 34px"><h1 class="en">Add choir scores</h1><h1 class="he" lang="he">הוספת תווי מקהלה</h1><p class="en">For whoever looks after the choir folder. Everything is locked on this device before it goes to GitHub, where only the site’s owner can put it.</p><p class="he" lang="he">למי שמנהל/ת את תיקיית המקהלה. הכול ננעל במכשיר הזה לפני שהוא עולה ל-GitHub, ורק בעל/ת האתר יכול/ה להעלות אותו לשם.</p></div></div>
+<main><section><div class="in"><div id="s1"><h2 id="h1"></h2><p id="p1"></p><form id="f1"><label for="folderpass"><span class="en">Folder password</span><span class="he" lang="he">סיסמת התיקייה</span></label><input id="folderpass" type="text" dir="auto" autocomplete="off" autocapitalize="none" spellcheck="false"><p class="err" id="e1" role="alert"></p><p class="btns"><button class="go" id="open1"></button><button type="button" id="suggest"><span class="en">Suggest a password</span><span class="he" lang="he">הצעת סיסמה</span></button></p></form></div>
+<div id="s2" class="step" hidden><h2 class="en">Scores in the folder</h2><h2 class="he" lang="he">היצירות בתיקייה</h2><p id="count"></p><ul class="list" id="scores"></ul>
+<p class="btns"><button id="fromPlayer"><span class="en">Add from the player on this device</span><span class="he" lang="he">הוספה מהנגן במכשיר הזה</span></button><button id="fromFile"><span class="en">Add notation files</span><span class="he" lang="he">הוספת קובצי תווים</span></button><button id="change"><span class="en">Change the password</span><span class="he" lang="he">החלפת הסיסמה</span></button><input id="files" type="file" accept=".musicxml,.xml,.mxl,.zip" multiple hidden></p>
+<p class="en">For a PDF, open it in the player first and check it there. Then add it from the player. The part names you gave and “Octave lower” come along. Add only scores the choir may share.</p><p class="he" lang="he">קובץ PDF פותחים קודם בנגן ובודקים שם. אחר כך מוסיפים אותו מהנגן. שמות הקולות שנתתם ו״אוקטבה למטה״ נשמרים. יש להוסיף רק יצירות שמותר למקהלה לשתף.</p><p class="err" id="e2" role="alert"></p></div></div></section>
+<section class="tint step" id="s3" hidden><div class="in"><h2 class="en">Put the folder online</h2><h2 class="he" lang="he">העלאת התיקייה לאתר</h2><ol><li><span class="en">Save the locked file to this device.</span><span class="he" lang="he">שומרים את הקובץ הנעול במכשיר.</span><p class="btns" style="margin:8px 0"><button class="go" id="save"><span class="en">Save the locked file</span><span class="he" lang="he">שמירת הקובץ הנעול</span></button></p><p class="err" id="e3" role="status"></p></li><li><span id="up"></span></li><li><span class="en">Press the green “Commit changes” button. The choir gets the new scores within about ten minutes.</span><span class="he" lang="he">לוחצים על הכפתור הירוק ״Commit changes״. המקהלה מקבלת את היצירות החדשות תוך כעשר דקות.</span></li></ol><p class="en">Each file holds the whole folder, so only the newest one is used. Leaving older ones there does no harm, except after a password change: anyone with the old password can still open old files.</p><p class="he" lang="he">כל קובץ מכיל את כל התיקייה, ולכן רק החדש ביותר בשימוש. אין בעיה להשאיר קבצים ישנים, אלא אם הוחלפה הסיסמה: מי שיש לו הסיסמה הישנה עדיין יכול לפתוח את הקבצים הישנים.</p></div></section></main>
+<footer><div class="in"><a href="guide.html"><span class="en">Guide</span><span class="he" lang="he">מדריך</span></a><a href="add.html"><span class="en">Add choir scores</span><span class="he" lang="he">הוספת תווי מקהלה</span></a><a href="licences.html"><span class="en">Licences</span><span class="he" lang="he">רישיונות</span></a></div></footer>
+<script src="player/score.js"></script><script src="add.js"></script>
+</body>
+</html>
