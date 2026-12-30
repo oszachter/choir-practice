@@ -62,7 +62,7 @@ const READER = (() => {
   // list: one PDF, or photos that are the pages of one piece. tell({loading: 0..1}), then tell({done: 0..1, page, pages}).
   // Resolves to {xml, pages, notes: {unsure: [bar numbers that don't add up], hidden}}
   // hash names the file, and store keeps what was read of each page, so only new pages are read
-  const PAGES = 3, version = 5; // raise PAGES when pages must be read afresh, version when only putting them together changed
+  const PAGES = 4, version = 6; // raise PAGES when pages must be read afresh, version when only putting them together changed
   async function hash(list) {
     let a = 0x9dc5, b = 0x811c9dc5, size = 0;
     for (const f of list) { const d = new Uint8Array(await f.arrayBuffer()); size += d.length; for (let i = 0; i < d.length; i++) { a = Math.imul(a ^ d[i], 0x01000193); b = Math.imul(b ^ d[i], 0x5bd1e995) ^ b >>> 15; } }

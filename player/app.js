@@ -110,7 +110,7 @@ async function readPages(list) {
       if (!again) try { localStorage.removeItem('score:' + s.id); } catch {}
       const idle = !player.playing;
       if (idle) load(s); else fillLibrary();
-      end = (idle ? L`${title} is ready.` : L`${title} is ready in the list of scores.`) + (s.kept ? ' ' + L`It is saved, so it opens at once next time.` : ' ' + L`It could not be saved here, so use “Save notation file” under the parts to keep it.`) + (/<lyric/.test(r.xml) ? ' ' + L`Expect a few wrong notes and syllables.` : ' ' + L`Expect a few wrong notes.`);
+      end = (idle ? L`${title} is ready.` : L`${title} is ready in the list of scores.`) + (s.kept ? ' ' + L`It is saved, so it opens at once next time.` : ' ' + L`It could not be saved here, so use “Save notation file” under the parts to keep it.`) + (/<lyric/.test(r.xml) ? ' ' + L`Expect a few wrong notes and syllables.` : ' ' + L`Expect a few wrong notes.`) + (r.notes.left_out?.length ? ' ' + L`Page ${r.notes.left_out.join(', ')} holds a separate part for an instrument, so it was left out.` : '');
       ok = true;
     }
   } catch (e) {

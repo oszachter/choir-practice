@@ -230,6 +230,8 @@ def find(image, staffs, to_input, ocr):
 
 
 # ---------- words into syllables
+CHORD = re.compile(r'^[A-G][#b♯♭§i]?(m|maj|min|sus|\W*.?dd|dim|aug|\d|[/()]|[A-G])*\W*$')
+ORDERS = re.compile(r'\bto\s+co[dp]a|\bD\W*[SC]\W+al\b|^\W*co[dp]a\W*$|\b(percussion|drums?)\b.*\b(cont|sim)|\bsim\.\s|\bmm?s?\.\s*\d', re.I)  # to the players, not to be sung
 VOWELS = 'aeiouyàáâãäåæèéêëìíîïòóôõöøœùúûüýāēīōū'
 PAIRS = {'th', 'sh', 'ch', 'ph', 'wh', 'qu', 'gh', *(a + b for a in 'bcdfgkpt' for b in 'rl' if a + b not in ('dl', 'tl'))}
 
@@ -269,6 +271,14 @@ def pieces(word):
 def syllables(words):
     """[text, letter positions, hyphen after it, whole word] in reading order, without what isn't sung."""
     out = []
+    order = ORDERS.search(' '.join(w[0] for w in words))
+    if order and order.start() < 3:
+        return []
+    if order:  # behind the names of the chords
+        words = words[:len(' '.join(w[0] for w in words)[:order.start()].split())]
+    chords = [bool(CHORD.match(w[0])) for w in words if re.search(r'\w', w[0])]
+    if chords and sum(chords) >= .6 * len(chords) and (len(chords) > 1 or len(re.sub(r'\W', '', words[0][0])) > 1):
+        return []  # G(add9) A Bm, over the piano
     line = ''.join(w[0] for w in words)
     clear = sum(w[1] > 50 for w in words) > max(2, .25 * len(words)) or len(line) > 15 and len(re.findall(r"[^\W\d_]|[-',.]", line)) > .85 * len(line)
     for w, (text, sure, at) in enumerate(words):

@@ -33,6 +33,7 @@ sys.modules['homr.pdf_utils'] = types.SimpleNamespace(render_pdf_to_image=None)
 
 import lyrics  # noqa: E402
 import systems  # noqa: E402
+import voices as singing  # noqa: E402
 from homr import main as homr_main  # noqa: E402
 from homr.autocrop import autocrop  # noqa: E402
 from homr.model import MultiStaff  # noqa: E402
@@ -133,13 +134,15 @@ class Read(Exception):
 
 def parse_staffs(debug, staffs, image, config, selected_staff=-1, page_to_input_image=sp.identity):
     """Like homr's own, but keeps the systems apart: one (layout, symbols of each staff) per system."""
-    names = None
+    names = printed = signs = None
     try:
         page = systems.page_of(parse_staffs.image, staffs, page_to_input_image)
         staffs = systems.lost(page, systems.whole(staffs), page_to_input_image)
         staffs = systems.regroup(page, staffs, page_to_input_image, lambda s: MultiStaff(s, [])) or repair(debug, staffs)
         if parse_staffs.ocr:
             names = [[systems.meaning(x) if x else None for x in row] for row in systems.labels(page, staffs, page_to_input_image, parse_staffs.ocr)]
+            printed = systems.written(page, staffs, page_to_input_image, parse_staffs.ocr)
+            signs = systems.signs(page, staffs, page_to_input_image, parse_staffs.ocr)
     except Exception as e:  # homr's own grouping is worth having too
         print('systems:', repr(e), file=sys.stderr)
         staffs = repair(debug, staffs)
@@ -159,7 +162,7 @@ def parse_staffs(debug, staffs, image, config, selected_staff=-1, page_to_input_
     except Exception as e:  # the notes are worth having without the words
         print('lyrics:', repr(e), file=sys.stderr)
         words = []
-    raise Read([(*s, words[r] if words else None, names[r] if names else None) for r, s in out])
+    raise Read([(*s, words[r] if words else None, names[r] if names else None, printed[r] if printed else None, signs[r] if signs else None) for r, s in out])
 
 
 parse_staffs.ocr = None
@@ -352,10 +355,84 @@ def name_parts(root, layout, clef):
         tags[k].text = name + (f' {names[:i + 1].count(name)}' if names.count(name) > 1 else '')
 
 
+def without_extra_parts(pages):
+    """After the end of a choir score there can be a page for a single instrument, with the same bars again."""
+    n = len(pages)
+    while n > 1 and pages[n - 1] and all(len(s[0]) == 1 for s in pages[n - 1]):
+        n -= 1
+    before = pages[n - 1]
+    if n < len(pages) and before and len(before[-1][0]) > 1 and any('bold' in x.rhythm for v in before[-1][1] for x in v[-3:]):
+        return pages[:n], list(range(n + 1, len(pages) + 1))
+    return pages, []
+
+
+def signs_of(pages):
+    return [s[5] if len(s) > 5 else None for page in pages for s in page]
+
+
+def plain_clefs(found):
+    """An 8 under one bass clef among many was not there."""
+    clefs = [s for _, _, vs, *_ in found for v in vs for s in v if s.rhythm.startswith('clef_F4')]
+    odd = [s for s in clefs if s.rhythm != 'clef_F4']
+    if not odd or len(odd) > .2 * len(clefs):
+        return
+    for s in odd:  # the pitches are the written ones, the clef alone moves them
+        s.rhythm = 'clef_F4'
+
+
+def by_singer(pages, title):
+    """One line for every singer, where the page tells who shares a staff with whom. None if it doesn't."""
+    found = [(n, *[*s, None, None, None][:5]) for n, page in enumerate(pages) for s in page]
+    rows = []
+    for _, row, vs, _, names, printed in found:
+        single = [i for i, grand in enumerate(row) if not grand]
+        rows.append(([(printed or [[]] * len(row))[i] or [n for n in [(names or [None] * len(row))[i]] if n] for i in single], [(clef_of(vs[i]) or [''])[0] for i in single]))
+    roles = singing.cast(rows)
+    if not roles:
+        return None
+    people, full = roles
+    grands = max(sum(row) for _, row, *_ in found)
+    lines = [collections.defaultdict(list) for _ in range(len(people) + grands)]
+    clefs, ready = {}, []
+    for (n, row, vs, words, *_), staffs in zip(found, full, strict=True):
+        for v, staff in zip(vs, words or []):
+            lyrics.align(v, staff)
+        vs = tidy_system(row, vs)
+        if words:
+            lyrics.share(vs, row)
+        single, grand = ([v for v, g in zip(vs, row, strict=True) if g == want] for want in (False, True))
+        at = {people.index(p): v for group, v in zip(staffs, single, strict=True) for p in group}
+        at.update({len(people) + i: v for i, v in enumerate(grand)})
+        for k, v in at.items():
+            clefs.setdefault(k, sp._leading_signs(v, ('clef',)))
+        ready.append((n, at, vs[0]))
+    for n, at, other in ready:
+        for k in range(len(lines)):
+            v = at[k] if k in at else sp._measure_rests_like(other, k >= len(people), clefs.get(k))
+            lines[k][n] += [*v, EncodedSymbol('newline')]
+    root = gen.generate_xml(gen.XmlGeneratorArguments(False, None, None), [[x for page in v.values() for x in sp._clean_up_voice(page)] for v in lines], title)
+    parts = root.findall('part')
+    if any(sum(m.find('print') is not None for m in p.findall('measure')[1:]) != len(found) - 1 for p in parts):
+        return None  # the bars can't be told apart
+    lyrics.write(root)
+    singing.divide(root, people, [{p: group for group in staffs for p in group} for staffs in full])
+    for (kind, k), tag in zip(people, root.findall('part-list/score-part/part-name')):
+        tag.text = systems.FULL[kind] + (f' {k}' if k else '')
+    unsure = check(root)
+    first = systems.number(root, signs_of(pages))
+    return ET.tostring(root, encoding='unicode'), {'unsure': [n + first for n in unsure], 'shared': [], 'hidden': True}
+
+
 def finish_pages(pages, title):
+    pages, left_out = without_extra_parts(pages)
     found = [(n, *s[:2], *[*s[2:], None, None][:2]) for n, page in enumerate(pages) for s in page]
     if not found:
         return '', {}
+    plain_clefs(found)
+    shared = by_singer(pages, title)
+    if shared:
+        shared[1]['left_out'] = left_out
+        return shared
     names = trusted([(row, name, vs) for _, row, vs, _, name in found])
     layout = common_layout(names)
     if len(layout) > max(map(len, names)) + 2:  # the names were misread
@@ -384,7 +461,8 @@ def finish_pages(pages, title):
     name_parts(root, layout, {k: clef_of(v) for k, v in clefs.items()})
     lyrics.write(root)
     unsure = check(root)
-    return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in found}) > 1}
+    first = systems.number(root, signs_of(pages))
+    return ET.tostring(root, encoding='unicode'), {'unsure': [n + first for n in unsure], 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in found}) > 1, 'left_out': left_out}
 
 
 def check(root):

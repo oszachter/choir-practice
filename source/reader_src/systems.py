@@ -1,10 +1,11 @@
 # Which staffs stand together in a system, which two are the piano, and the names in front of the staffs, from the lines on the page.
 import re
+import xml.etree.ElementTree as ET
 
 import cv2
 import numpy as np
 
-from lyrics import flat
+from lyrics import clean, flat, line_image, rows
 
 
 def edges(staff, to_input):
@@ -193,3 +194,170 @@ def labels(page, staffs, to_input, ocr):
         for (r, i, _), words in zip(jobs, ocr([j[2] for j in jobs], 'eng'), strict=True):
             out[r][i] = ' '.join(w[0] for w in words) or None
     return out
+
+
+WORDS = re.compile(r"([^\W\d_]+(?:-[^\W\d_]+)?)\.?\s*([1-4]|I{1,3}|IV|[1Il]{2,3}|l)?(?![^\W_])")
+BESIDE = re.compile(r'div|divisi|unis\w*|tutti|all|solo|and|und|et|e|y|m?[fp]|[fp]{2,3}|sf|cresc|dim|dolce|ten|percussion|i|l', re.I)
+
+
+def singers(text):
+    """'Sop./Alto (div.)' -> [('S', None), ('A', None)], 'Bass II p' -> [('B', 2)], words of a song -> []"""
+    out = []
+    for m in WORDS.finditer(text):
+        kind = KIND.get(m[1].replace('-', '').lower()) if len(m[1]) > 2 and m[1][0].isupper() else None
+        if kind and m[1].lower() not in ('ten', 'mez', 'bar'):
+            n = (m[2] or '').replace('1', 'I').replace('l', 'I')
+            out.append((kind, {'I': 1, 'II': 2, 'III': 3, 'IV': 4}.get(n) or (int(n) if n.isdigit() else None)))
+        elif not BESIDE.fullmatch(m[1]) and len(m[1]) > 1:
+            break  # the words of the song begin
+    return out
+
+
+def written(page, staffs, to_input, ocr):
+    """The singers whose names stand over or under the start of a staff: a list for every staff"""
+    out, jobs = [[[] for _ in row.staffs] for row in staffs], []
+    for r, row in enumerate(staffs):
+        lanes = [(i, *edges(s, to_input)[0]) for i, s in enumerate(row.staffs) if not s.is_grandstaff]
+        all_of = [e for s in row.staffs for e in edges(s, to_input)]
+        for j, (i, top, bottom) in enumerate(lanes):
+            u = float(np.median(bottom[:, 1] - top[:, 1])) / 4
+            left = float(top[0, 0])
+            for side in (0, 1):  # over it, then under the last one: the others share the space with the next staff
+                if side and j + 1 < len(lanes):
+                    continue
+                if side:
+                    a = bottom[0, 1] + .4 * u
+                    b = min([a + 5 * u, *(e[0][0, 1] - .4 * u for e in all_of if e[0][0, 1] > a)])
+                else:
+                    b = top[0, 1] - .4 * u
+                    a = lanes[j - 1][2][0, 1] + .4 * u if j else b - 7 * u
+                a, b, x0, x1 = int(max(0, a)), int(b), int(max(0, left - 5 * u)), int(left + 15 * u)
+                strip = page[a:b, x0:x1]
+                if u < 3 or b - a < 2 * u:
+                    continue
+                label, parts, other = clean(strip, u)
+                for y in rows(parts, u, len(strip)):
+                    line = line_image(strip, label, parts, other, y, u)
+                    if line:
+                        owner = i
+                        if j and not side and (a + y - lanes[j - 1][2][0, 1]) < .75 * (top[0, 1] - (a + y)) + .6 * u:
+                            owner = lanes[j - 1][0]  # nearer to the staff above, e.g. "Alto" under the second sopranos
+                        jobs.append((r, owner, line[0]))
+    if jobs:
+        for (r, i, _), words in zip(jobs, ocr([j[2] for j in jobs], 'eng'), strict=True):
+            out[r][i] += [v for v in singers(' '.join(w[0] for w in words)) if v not in out[r][i]]
+    return out
+
+
+# ---------- bar numbers, and where the music jumps
+def segnos(strip, u):
+    """x of every segno sign: it looks the same upside down and has a dot on each side"""
+    _, label, box, _ = cv2.connectedComponentsWithStats((strip < 150).astype(np.uint8), connectivity=8)
+    out = []
+    for k, (x, y, w, h, a) in enumerate(box.tolist()):
+        if not k or not (1.5 * u < h < 5 * u and .5 * h < w < 1.15 * h and .2 * w * h < a < .75 * w * h):
+            continue
+        it = label[y:y + h, x:x + w] == k
+        fat = cv2.dilate(it.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        if (it & fat[::-1, ::-1]).sum() < .85 * it.sum():
+            continue
+        cx, cy = x + w / 2, y + h / 2
+        dots = [(p + r / 2 - cx, q + s / 2 - cy) for p, q, r, s, b in box[1:].tolist() if .03 * h < r < .3 * h and .5 < r / max(1, s) < 2 and b > .5 * r * s and abs(p + r / 2 - cx) < .8 * w and abs(q + s / 2 - cy) < .5 * h]
+        if any(p < -.1 * w and abs(p + r) < .12 * w and abs(q + s) < .12 * h for p, q in dots for r, s in dots):
+            out.append(cx)
+    return out
+
+
+def signs(page, staffs, to_input, ocr):
+    """Per system {'numbers': [printed at its start], 'marks': [(what, where: 0 is its left end, 1 its right end)]}"""
+    out, jobs = [{'numbers': [], 'marks': []} for _ in staffs], []
+    ends = [[e for s in row.staffs for e in edges(s, to_input)] for row in staffs]
+    for r, all_of in enumerate(ends):
+        top, last = all_of[0][0], all_of[-1][1]
+        u = float(np.median(all_of[0][1][:, 1] - top[:, 1])) / 4
+        left, right = float(top[0, 0]), float(top[-1, 0])
+        floor = max([e[1][:, 1].max() for q in ends[:r] for e in q] + [0])
+        spots = [(max(floor + 1.5 * u, top[0, 1] - 9 * u), top[:, 1].min() - .3 * u, left - 5 * u, right + 2 * u, 1),
+                 (last[0, 1] + .4 * u, last[0, 1] + 5 * u, left - 4 * u, left + 4 * u, 0)]
+        for a, b, x0, x1, over in spots:
+            a, b, x0, x1 = (int(max(0, v)) for v in (a, b, x0, x1))
+            strip = page[a:b, x0:x1]
+            if u < 3 or strip.shape[0] < 1.5 * u or strip.shape[1] < 4 * u:
+                continue
+            if over:
+                out[r]['marks'] += [('segno', (x0 + x - left) / (right - left)) for x in segnos(strip, u)]
+            label, parts, other = clean(strip, u)
+            for y in rows(parts, u, len(strip)):
+                line = line_image(strip, label, parts, other, y, u)
+                if line:
+                    jobs.append((r, over, line[0], line[1], x0, u, left, right))
+    if jobs:
+        for (r, over, _, back, x0, u, left, right), words in zip(jobs, ocr([j[2] for j in jobs], 'eng'), strict=True):
+            text, at = '', []
+            for t, _, boxes in words:
+                for c, (a, b) in zip(t, boxes):
+                    text += c
+                    at.append((x0 + (back(a) + back(b)) / 2 - left) / (right - left))
+                text += ' '
+                at.append(at[-1] if at else 0)
+            for m in re.finditer(r'(?<!\w)(\d{1,3})(?!\w)', text):
+                if at[m.start()] * (right - left) < 6 * u and not text[:m.start()].strip(' [(|'):
+                    out[r]['numbers'].append(int(m[1]))
+            if not over:
+                continue
+            for what, pattern in (('tocoda', r'\bto\s+(?:the\s+)?co[dp]a'), ('ds', r'\bD\W{1,2}S\b\.|\bD\W*S\W+al\b|\bdal\s+segno\b'), ('dc', r'\bD\.\s?C\.|\bD\W*C\W+al\b|\bda\s+capo\b'), ('coda', r'(?<!to )(?<!al )(?<!the )\bCO[DP]A'), ('fine', r'(?<!al )\bfine\b')):
+                for m in re.finditer(pattern, text, re.I):
+                    out[r]['marks'].append((what, (at[m.start()] + at[m.end() - 1]) / 2))
+    return out
+
+
+def number(root, found):
+    """Puts the printed bar numbers and the jumps into the score. found: per system what signs() gave"""
+    parts = root.findall('part')
+    measures = parts[0].findall('measure')
+    first = [i for i, m in enumerate(measures) if not i or m.find('print') is not None]
+    if len(first) != len(found) or not any(found):
+        return 0
+    votes = [n - i - 1 for i, f in zip(first, found) if f for n in set(f['numbers'])]
+    best = max(set(votes), key=votes.count, default=0)
+    if votes.count(best) < max(2, .5 * sum(bool(f and f['numbers']) for f in found)) or not -1 <= best < 400:
+        best = 0
+    for part in parts:
+        for i, m in enumerate(part.findall('measure')):
+            m.set('number', str(i + 1 + best))
+    said = {}
+    for s, f in enumerate(found):
+        size = (first + [len(measures)])[s + 1] - first[s]
+        for what, x in (f or {'marks': []})['marks']:
+            k = round(x * size) if what in ('segno', 'coda') else int(x * size)
+            said.setdefault(what, []).append(first[s] + max(0, min(size - 1, k)))
+    jump = [w for w in ('ds', 'dc') if w in said]
+    if len(jump) != 1:
+        return best
+    end = max(said[jump[0]])
+    to, coda = [i for i in said.get('tocoda', []) if i < end], [i for i in said.get('coda', []) if i > end]
+    segno = [i for i in said.get('segno', []) if i < end]
+    fine = [i for i in said.get('fine', []) if i <= end]
+    if jump[0] == 'ds' and not segno or bool(to) != bool(coda):
+        return best  # half of a jump would send the player to the wrong place
+    marks = [(end, 'D.S.' if jump[0] == 'ds' else 'D.C.', {'dalsegno': 'segno'} if jump[0] == 'ds' else {'dacapo': 'yes'})]
+    if jump[0] == 'ds':
+        marks.append((segno[0], 'segno', {'segno': 'segno'}))
+    if to:
+        marks += [(max(to), 'To Coda', {'tocoda': 'coda'}), (coda[0], 'coda', {'coda': 'coda'})]
+    elif fine:
+        marks.append((fine[0], 'Fine', {'fine': 'yes'}))
+    for i, text, sound in marks:
+        d = ET.Element('direction', placement='above')
+        kind = ET.SubElement(d, 'direction-type')
+        if text in ('segno', 'coda'):
+            ET.SubElement(kind, text)
+        else:
+            ET.SubElement(kind, 'words', {'font-weight': 'bold'}).text = text + (' al Coda' if to else ' al Fine' if fine else '') * (text[0] == 'D')
+        ET.SubElement(d, 'sound', sound)
+        m = measures[i]
+        at = next((k for k, e in enumerate(m) if e.tag in ('note', 'direction')), len(m))
+        if text not in ('segno', 'coda'):  # these stand at the end of the bar
+            at = next((k for k, e in enumerate(m) if e.tag == 'backup' or e.tag == 'barline' and e.get('location') != 'left'), len(m))
+        m.insert(at, d)
+    return best

@@ -109,7 +109,7 @@ async function start() {
   py.unpackArchive(files['homr.zip'], 'zip', {extractDir: '/lib/homr_pkg'});
   py.runPython('import importlib; importlib.invalidate_caches()');
   py.FS.writeFile(site + '/onnxruntime.py', files['onnxruntime.py']);
-  for (const n of ['pages.py', 'lyrics.py', 'systems.py']) py.FS.writeFile(`${site}/${n}`, files[n]);
+  for (const n of ['pages.py', 'lyrics.py', 'systems.py', 'voices.py']) py.FS.writeFile(`${site}/${n}`, files[n]);
   reader = py.pyimport('pages');
 }
 let ready;
