@@ -20,7 +20,7 @@ const HE = {
   'These bars do not add up, so check them against the page:': 'אורך התיבות האלה לא מסתדר, וכדאי להשוות אותן לדף:', 'Files cannot be saved from this page here.': 'אי אפשר לשמור קבצים מהדף הזה.', 'Wait a moment, then save again.': 'יש לחכות רגע ולשמור שוב.', 'This app cannot save files. Open the page in a browser to save it.': 'האפליקציה הזו לא יכולה לשמור קבצים. יש לפתוח את הדף בדפדפן.', 'The file could not be saved.': 'לא ניתן היה לשמור את הקובץ.',
   'The PDF could not be made on this device.': 'לא ניתן היה ליצור את ה-PDF במכשיר הזה.', 'Making the PDF…': 'יוצר את ה-PDF…', 'Making the PDF: page {} of {}': 'יוצר את ה-PDF: עמוד {} מתוך {}', 'This score could not be read.': 'לא ניתן היה לקרוא את היצירה.', 'This score could not be drawn.': 'לא ניתן היה להציג את היצירה.',
   'This device is holding the sound back. Tap Play once more.': 'המכשיר חוסם את הצליל. יש ללחוץ שוב על ״נגינה״.', 'Those bars are not in this score.': 'התיבות האלה לא קיימות ביצירה.',
-  'Choir scores': 'תווי המקהלה', 'My scores': 'היצירות שלי', 'Back up my scores': 'גיבוי היצירות שלי', 'Restore a backup': 'שחזור מגיבוי', 'Home': 'דף הבית',
+  'Choir scores': 'תווי המקהלה', 'My scores': 'היצירות שלי', 'Back up my scores': 'גיבוי היצירות שלי', 'Restore a backup': 'שחזור מגיבוי', 'Home': 'דף הבית', 'Warm-up': 'חימום',
 };
 const L = (s, ...v) => { const t = LANG === 'he' && HE[s.join('{}')]; const p = t ? t.split('{}') : s; return p.reduce((a, x, i) => a + (t ? '\u2068' + v[i - 1] + '\u2069' : v[i - 1]) + x); };
 const NAMES = {soprano: 'סופרן', alto: 'אלט', tenor: 'טנור', bass: 'בס', baritone: 'בריטון', voice: 'קול', piano: 'פסנתר'};

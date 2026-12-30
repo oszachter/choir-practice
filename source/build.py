@@ -19,13 +19,13 @@ s=(O/'player/scores.js').read_text(); L=json.loads(s[s.index('['):s.rindex(']')+
 h=(APP/'index.html').read_text()
 h=re.sub(r'<meta name="claude:search"[^>]*>\n','',h)
 h=h.replace('</style>','''#mineTitle{border-top:1px solid var(--line);padding-top:12px;margin:14px 0 6px}.mybtns{display:flex;gap:6px;flex-wrap:wrap}.mybtns button{flex:1 1 auto;font-size:14px}#unsaved{color:var(--soft);font-size:15px;margin:6px 0}
-#home{color:#fff;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;font-size:15px}
-@media(max-width:820px){header{flex-wrap:wrap}header button{padding:0 11px;font-size:15px}#home{padding-inline:4px}header .lang{display:none}header button{flex:1 1 auto}header select{flex:1 0 100%;order:9}}
+#home,#warm{color:#fff;text-decoration:none;min-height:44px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;padding:0 12px;border:1px solid #fff;border-radius:8px;font-weight:600}
+@media(max-width:820px){header{flex-wrap:wrap}header button{padding:0 11px;font-size:15px}#home,#warm{padding:0 10px;font-size:15px}header .lang{display:none}header button{flex:1 1 auto}header select{flex:1 1 165px;order:-1}#home,#warm{order:-2}}
 </style>
 <link rel="stylesheet" href="../box.css"><link rel="manifest" href="../manifest.webmanifest"><link rel="icon" href="../icon-192.png"><link rel="apple-touch-icon" href="../icon-180.png"><meta name="apple-mobile-web-app-title" content="Choir"><meta name="theme-color" content="#641234">
 <script src="../version.js"></script><script src="../folder.js"></script><script src="../site.js"></script>''',1)
 h=h.replace('</aside>','<p id="mineTitle"><strong>My scores</strong></p>\n <div class="mybtns"><button id="backup">Back up my scores</button><button id="restore">Restore a backup</button></div><p id="unsaved"></p><input id="restoreFile" type="file" hidden>\n</aside>',1)
-h=h.replace('<!--site-->','<a id="home" href="../index.html">Home</a>').replace('<button id="openBtn">','<button id="choirBtn">Choir scores</button>\n <button id="openBtn">').replace('<input id="file"','<button class="lang" id="lang">עברית</button>\n <input id="file"')
+h=h.replace('<!--site-->','<a id="home" href="../index.html">Home</a>\n <a id="warm" href="../warmup.html">Warm-up</a>').replace('<button id="openBtn">','<button id="choirBtn">Choir scores</button>\n <button id="openBtn">').replace('<input id="file"','<button class="lang" id="lang">עברית</button>\n <input id="file"')
 (O/'player/index.html').write_text(h)
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()[:16]
 R={p.name:(sha(p),p.stat().st_size) for p in sorted((O/'player/reader').glob('*.js'))}

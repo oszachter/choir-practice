@@ -1,15 +1,15 @@
 // Keeps the app on the device so it opens without internet. build.py fills in the file lists.
 // Only the app's own files are kept and replaced here. People's scores and settings are stored elsewhere and are never touched.
 'use strict';
-const VERSION = '6fb6b87a5f', FILES = {
+const VERSION = '2af0ccefd4', FILES = {
  "add.html": "bfd4ea9e1180ef77",
  "add.js": "554b66d3c6ea86d5",
  "box.css": "0c5937b2319e275b",
  "folder.js": "f0ed642681f64dcb",
  "fonts/frank-ruhl-libre-hebrew-wght-normal.woff2": "e84ea0982974b596",
  "fonts/frank-ruhl-libre-latin-wght-normal.woff2": "ea9b8f1ada8bbc01",
- "guide-player-he.png": "4a7f774d8528a365",
- "guide-player.png": "2ecc4b743341fd68",
+ "guide-player-he.png": "4b6b2da4f0d943da",
+ "guide-player.png": "f56ffe76b5a39f5a",
  "guide.html": "dcb6e5d11a81a7e5",
  "icon-180.png": "8d7bb3dfee414bf3",
  "icon-192.png": "fb7600ddb2190388",
@@ -19,8 +19,8 @@ const VERSION = '6fb6b87a5f', FILES = {
  "manifest.webmanifest": "ca4b49e8289104cc",
  "player/app.js": "7255d9b9e5125cc9",
  "player/audio.js": "3793afd217061113",
- "player/index.html": "5a20a84b9d42df65",
- "player/lang.js": "647cd4ef3a35b72b",
+ "player/index.html": "9a98c2dd5a5bb196",
+ "player/lang.js": "ee47419eedaaa1ff",
  "player/pdf.js": "7ad3937e81f5de91",
  "player/reader.js": "93aaa53b718952cb",
  "player/samples.js": "232441b4043ce7ad",
