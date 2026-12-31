@@ -14,12 +14,20 @@ function fillLibrary() { const opt = s => new Option(s.title, s.id), group = (la
   $('library').replaceChildren(...choir.length ? [...group(L`Choir folder`, choir), ...group(L`On this device`, rest)] : rest.map(opt)); if (cur) $('library').value = cur.id; }
 
 let reading = false, note = '';
+let answer = null; // while a question stands in the message bar
+function ask(t) { // resolves to 'saved', 'again' or null when it is closed or another message takes its place
+  say(t); $('askSaved').textContent = L`Open the saved score`; $('askAgain').textContent = L`Convert again`;
+  $('askSaved').hidden = $('askAgain').hidden = false;
+  return new Promise(ok => { answer = ok; });
+}
 function say(t, progress) { // progress: 0 to 1 while a PDF is being read
   if (reading && progress === undefined) { note = t; return; }
+  const was = answer; answer = null; was?.(null); $('askSaved').hidden = $('askAgain').hidden = true;
   $('msg').hidden = !t; $('msgTxt').textContent = t; $('prog').hidden = progress === undefined;
   if (progress !== undefined) $('prog').value = progress;
   $('msgBtn').textContent = reading && progress !== undefined ? L`Cancel` : L`Close`;
 }
+$('askSaved').onclick = $('askAgain').onclick = e => { const was = answer; answer = null; say(''); was?.(e.currentTarget.id === 'askAgain' ? 'again' : 'saved'); };
 $('msgBtn').onclick = () => { if (reading) READER.cancel(); else say(''); };
 // Pages that were read are kept, so a file never has to be read twice, even after a cancelled try or an improved player
 const pageStore = {get: k => idb(o => o.get(k), 'pages').catch(() => null), put: (k, v) => idb(o => o.put(v, k), 'pages').catch(() => {})};
@@ -87,7 +95,14 @@ async function readPages(list) {
   if (window.SITE && !await SITE.readerOk(say)) return false;
   const name = list[0].name, title = name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
   const hash = await READER.hash(list), had = library.find(s => s.hash === hash && s.reader === READER.version);
-  if (had) { load(had); say(L`${had.title} was converted before, so here is the saved score.`); return true; }
+  let again = false;
+  if (had) {
+    const a = await ask(L`${had.title} was converted before. Open the saved score, or convert it again? The reader has not changed since then, so expect about the same notes.`);
+    if (a === 'saved') load(had);
+    if (a !== 'again') return true;
+    if (reading) return $('msgTxt').textContent = L`One score is still being read. Open the next one when it is done.`, false;
+    again = true; // the saved score stays until the new one is ready
+  }
   const awake = await navigator.wakeLock?.request('screen').catch(() => {});
   let t0 = 0, done = 0, pages = 0, page = 0, loading = true, end = '', ok = false;
   const line = () => {
@@ -99,15 +114,15 @@ async function readPages(list) {
   reading = true; note = ''; line();
   const clock = setInterval(line, 5000);
   try {
-    const r = await READER.read(list, title, hash, pageStore, p => {
+    const r = await READER.read(list, title, hash, again ? {...pageStore, get: async () => null} : pageStore, p => {
       if (p.loading !== undefined) done = p.loading; else { if (loading) { loading = false; t0 = performance.now(); } ({done, page, pages} = p); }
       line();
     });
     if (!r.xml) end = L`No music was found in ${name}.`;
     else {
-      const again = library.some(s => s.hash === hash); // read before by an older reader: volumes and names stay
-      const s = await addScore({id: 'file-' + name, title, xml: r.xml, read: true, hash, reader: READER.version, unsure: r.notes.unsure, shared: r.notes.shared});
-      if (!again) try { localStorage.removeItem('score:' + s.id); } catch {}
+      const known = library.some(s => s.hash === hash); // read before by an older reader: volumes and names stay
+      const s = await addScore({id: again && !had.choir ? had.id : 'file-' + name, title: again && !had.choir ? had.title : title, xml: r.xml, read: true, hash, reader: READER.version, unsure: r.notes.unsure, shared: r.notes.shared});
+      if (!known) try { localStorage.removeItem('score:' + s.id); } catch {}
       const idle = !player.playing;
       if (idle) load(s); else fillLibrary();
       end = (idle ? L`${title} is ready.` : L`${title} is ready in the list of scores.`) + (s.kept ? ' ' + L`It is saved, so it opens at once next time.` : ' ' + L`It could not be saved here, so use “Save notation file” under the parts to keep it.`) + (/<lyric/.test(r.xml) ? ' ' + L`Expect a few wrong notes and syllables.` : ' ' + L`Expect a few wrong notes.`) + (r.notes.left_out?.length ? ' ' + L`Page ${r.notes.left_out.join(', ')} holds a separate part for an instrument, so it was left out.` : '');
