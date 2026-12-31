@@ -32,6 +32,7 @@ sys.modules['homr.download_utils'] = types.SimpleNamespace()
 sys.modules['homr.pdf_utils'] = types.SimpleNamespace(render_pdf_to_image=None)
 
 import lyrics  # noqa: E402
+import fit  # noqa: E402
 import mend  # noqa: E402
 import systems  # noqa: E402
 import voices as singing  # noqa: E402
@@ -280,7 +281,7 @@ def join_bars(bars):
             b[:] = new
 
 
-def tidy_system(layout, voices):
+def tidy_system(layout, voices, time=None):
     """Joins bars that a stray line cut in two, and fills up parts where a bar is still missing."""
     bars = []
     for v in voices:
@@ -320,6 +321,16 @@ def tidy_system(layout, voices):
                             break
                 i += 1
             b.extend(rest_bar(grand) for _ in range(most - len(b)))
+    for k, b in enumerate(bars):
+        fit.apart(c for m in b for c in m)
+        signs = [s for m in b for c in m for s in c if s.rhythm.startswith('timeSignature/')]
+        for n, s in enumerate(signs):  # 6/8 and then 9/8, both without the upper number, are not the same sign twice
+            s.rhythm += f'#{n}'
+        clean = _group_into_measures(_group_into_chords(sp._clean_up_voice(_flatten_chords(_flatten_measures(b)))))
+        for s in signs:
+            s.rhythm = s.rhythm.split('#')[0]
+        bars[k] = clean if len(clean) == len(b) else b
+    fit.system(bars, layout, {} if time is None else time, bar_length)
     return [_flatten_chords(_flatten_measures(b)) for b in bars]
 
 
@@ -461,11 +472,11 @@ def by_singer(pages, title):
     people, full = roles
     grands = max(sum(row) for _, row, *_ in found)
     lines = [collections.defaultdict(list) for _ in range(len(people) + grands)]
-    clefs, ready = {}, []
+    clefs, ready, time = {}, [], {}
     for (n, row, vs, words, *_), staffs in zip(found, full, strict=True):
         for v, staff in zip(vs, words or []):
             lyrics.align(v, staff)
-        vs = tidy_system(row, vs)
+        vs = tidy_system(row, vs, time)
         if words:
             lyrics.share(vs, row)
         single, grand = ([v for v, g in zip(vs, row, strict=True) if g == want] for want in (False, True))
@@ -486,7 +497,7 @@ def by_singer(pages, title):
     singing.divide(root, people, [{p: group for group in staffs for p in group} for staffs in full])
     for (kind, k), tag in zip(people, root.findall('part-list/score-part/part-name')):
         tag.text = systems.FULL[kind] + (f' {k}' if k else '')
-    unsure = last_steps(root, pages)
+    unsure = sorted({*last_steps(root, pages), *time.get('check', ())})
     return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': [], 'hidden': True}
 
 
@@ -506,12 +517,12 @@ def finish_pages(pages, title):
         names = [tuple((grand, None) for grand, _ in row) for row in names]
         layout = common_layout(names)
     voices = [collections.defaultdict(list) for _ in layout]
-    clefs = {}
+    clefs, time = {}, {}
     placed = []
     for (n, row, vs, words, _), at in zip(found, assign([(s[0], name, s[2]) for s, name in zip(found, names, strict=True)], layout), strict=True):
         for v, staff in zip(vs, words or []):
             lyrics.align(v, staff)
-        vs = tidy_system(row, vs)
+        vs = tidy_system(row, vs, time)
         if words:
             lyrics.share(vs, row)
         placed.append((n, at, vs))
@@ -527,7 +538,7 @@ def finish_pages(pages, title):
     root = gen.generate_xml(gen.XmlGeneratorArguments(False, None, None), [[x for page in v.values() for x in sp._clean_up_voice(page)] for v in voices], title)
     name_parts(root, layout, {k: clef_of(v) for k, v in clefs.items()})
     lyrics.write(root)
-    unsure = last_steps(root, pages)
+    unsure = sorted({*last_steps(root, pages), *time.get('check', ())})
     return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in found}) > 1, 'left_out': left_out}
 
 

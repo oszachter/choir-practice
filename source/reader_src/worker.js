@@ -109,7 +109,9 @@ async function start() {
   py.unpackArchive(files['homr.zip'], 'zip', {extractDir: '/lib/homr_pkg'});
   py.runPython('import importlib; importlib.invalidate_caches()');
   py.FS.writeFile(site + '/onnxruntime.py', files['onnxruntime.py']);
-  for (const n of ['pages.py', 'lyrics.py', 'systems.py', 'voices.py', 'mend.py']) py.FS.writeFile(`${site}/${n}`, files[n]);
+  for (const n of ['pages.py', 'lyrics.py', 'systems.py', 'voices.py', 'mend.py', 'fit.py']) py.FS.writeFile(`${site}/${n}`, files[n]);
+  // homr only reads the numbers of time signatures and long rests if it finds this file; the model itself comes from `files`
+  py.runPython("import os; d = '/lib/homr_pkg/homr/number_recognition'; os.makedirs(d, exist_ok=True); open(d + '/numbers_v1.onnx', 'w').close()");
   reader = py.pyimport('pages');
 }
 let ready;
