@@ -104,18 +104,23 @@ async function readPages(list) {
     again = true; // the saved score stays until the new one is ready
   }
   const awake = await navigator.wakeLock?.request('screen').catch(() => {});
-  let t0 = 0, done = 0, pages = 0, page = 0, loading = true, end = '', ok = false;
+  let t0 = 0, base = 0, seen = 0, done = 0, pages = 0, page = 0, loading = true, end = '', ok = false;
   const line = () => {
     if (loading) return say(L`Starting the reader…`, done * .05);
-    const s = (performance.now() - t0) / 1000, left = done > .12 ? s / done * (1 - done) : 0;
+    const now = performance.now();
+    if (now - seen > 20000) { t0 = now; base = done; } // asleep or hidden for a while: that time says nothing about the rest
+    seen = now;
+    const s = (now - t0) / 1000, part = done - base, left = part > .1 ? s / part * (1 - done) : 0;
     const time = !left ? '' : left > 90 ? ' ' + L`About ${Math.round(left / 60)} minutes left.` : left > 8 ? ' ' + L`About ${Math.ceil(left / 10) * 10} seconds left.` : '';
-    say(L`Reading ${title}: ${page} of ${pages} pages done.${time} You can keep practising meanwhile.`, .05 + .95 * done);
+    say(L`Reading ${title}: ${page} of ${pages} pages done.${time} You can keep practising meanwhile. Keep this window in view: behind other windows it reads much slower.`, .05 + .95 * done);
   };
   reading = true; note = ''; line();
+  const back = () => { t0 = performance.now(); base = done; }; // the pace of a hidden window is not the pace of a visible one
+  document.addEventListener('visibilitychange', back);
   const clock = setInterval(line, 5000);
   try {
     const r = await READER.read(list, title, hash, again ? {...pageStore, get: async () => null} : pageStore, p => {
-      if (p.loading !== undefined) done = p.loading; else { if (loading) { loading = false; t0 = performance.now(); } ({done, page, pages} = p); }
+      if (p.loading !== undefined) done = p.loading; else { if (loading) { loading = false; t0 = seen = performance.now(); } ({done, page, pages} = p); }
       line();
     });
     if (!r.xml) end = L`No music was found in ${name}.`;
@@ -137,7 +142,7 @@ async function readPages(list) {
     else if (/memory|allocat/i.test(m)) end = L`This device ran out of memory while reading. Try on a computer, or with fewer pages.`;
     else { end = L`${name} could not be read.`; console.warn(m); }
   }
-  clearInterval(clock); reading = false; awake?.release().catch(() => {});
+  clearInterval(clock); document.removeEventListener('visibilitychange', back); reading = false; awake?.release().catch(() => {});
   say([end, note].filter(Boolean).join(' '));
   return ok;
 }

@@ -45,6 +45,7 @@ class InferenceSession:
     def __init__(self, path, *_, **__):
         self.id, names = js.ortSession(str(path).split('/')[-1])
         self.outputs = list(names)
+        self.pictures, self.blank = str(path).split('/')[-1].startswith('segnet'), None
 
     def io_binding(self):
         return IOBinding()
@@ -54,6 +55,16 @@ class InferenceSession:
         return [OrtValue(h) for h in out]
 
     def run(self, names, inputs):
+        if self.pictures and len(next(iter(inputs.values()))) > 1:  # one piece of the page at a time needs far less memory
+            (name, batch), = inputs.items()
+            out = []
+            for i in range(len(batch)):
+                white = bool((batch[i] == batch[i].flat[0]).all())
+                r = self.blank if white and self.blank is not None else self.run(names, {name: batch[i:i + 1]})
+                if white:
+                    self.blank = r
+                out.append(r)
+            return [np.concatenate(x) for x in zip(*out)]
         return [v.numpy() for v in self._run(names or self.outputs, {k: OrtValue.ortvalue_from_numpy(v) for k, v in inputs.items()})]
 
     def run_with_iobinding(self, iobinding):

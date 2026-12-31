@@ -1,7 +1,7 @@
 // Keeps the app on the device so it opens without internet. build.py fills in the file lists.
 // Only the app's own files are kept and replaced here. People's scores and settings are stored elsewhere and are never touched.
 'use strict';
-const VERSION = 'bdf83d8845', FILES = {
+const VERSION = 'f126485f49', FILES = {
  "add.html": "bfd4ea9e1180ef77",
  "add.js": "554b66d3c6ea86d5",
  "box.css": "0c5937b2319e275b",
@@ -17,23 +17,23 @@ const VERSION = 'bdf83d8845', FILES = {
  "index.html": "46e110eb81cc5172",
  "licences.html": "f13120d129b09bf2",
  "manifest.webmanifest": "ca4b49e8289104cc",
- "player/app.js": "0a5d92118e69db44",
+ "player/app.js": "c5decfec615e02a0",
  "player/audio.js": "94757dc6d2aa1277",
  "player/index.html": "b9df44cab77ea0af",
- "player/lang.js": "ceb4b5f11c6d765d",
+ "player/lang.js": "6eec5a89bb1205a2",
  "player/pdf.js": "7ad3937e81f5de91",
- "player/reader.js": "65ac4f61fb90eaa4",
+ "player/reader.js": "b2739e39d3d39c2a",
  "player/samples.js": "232441b4043ce7ad",
  "player/score.js": "6ba4edb655dc886d",
  "player/scores.js": "96cc6ddec3b57415",
  "player/verovio.js": "379bc9cddd4eec7b",
  "site.js": "c83ab7f73c4e3871",
  "style.css": "d79188dd7b141f97",
- "version.js": "f5eb2ac1a2c98b2c",
+ "version.js": "ae4b7a95d02c6d9b",
  "warmup.html": "343a4097766c8aa0",
  "warmup.js": "22f2778d5f801749"
 }, READER = {
- "player/reader/part-00.js": "c2c346ff93850594",
+ "player/reader/part-00.js": "b52fae394d44f7c8",
  "player/reader/part-01.js": "8327fb19f00ce8ce",
  "player/reader/part-02.js": "a6a680ceb67851d7",
  "player/reader/part-03.js": "d7c993891f782620",

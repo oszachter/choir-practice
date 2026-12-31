@@ -85,7 +85,7 @@ const READER = (() => {
       let next = 0, last;
       const show = () => tell({done: pages.reduce((a, _, i) => a + (part[i] || 0), 0) / pages.length, page: part.filter(x => x === 1).length, pages: pages.length});
       show();
-      await Promise.all(Array.from({length: n}, async () => {
+      await Promise.all(Array.from({length: n}, async (_, nth) => {
         const u = URL.createObjectURL(new Blob(workerCode(), {type: 'text/javascript'})), w = new Worker(u);
         workers.push(w);
         let ok, no, i;
@@ -93,14 +93,14 @@ const READER = (() => {
         w.onerror = e => no(Error(e.message || 'worker'));
         w.onmessage = ({data: d}) => {
           if (d.kind === 'staff') { part[i] = .5 + .49 * d.done / d.total; show(); }
-          else if (d.kind === 'tick') { if (part[i] < .49) { part[i] += (.5 - part[i]) * .12; show(); } }
+          else if (d.kind === 'tick') { if (part[i] < .49) { part[i] += (.5 - part[i]) * .016; show(); } }
           else if (d.kind === 'log') (READER.log ||= []).push(d.text);
           else if (d.kind === 'error') no(Error(d.text)); else ok(d);
         };
         let p = wait();
         const send = {}; for (const k in files) if (!/^pdf|^worker|js$/.test(k)) send[k] = files[k];
-        if (n > 1) w.postMessage({files: send});
-        else { // one worker takes the files over instead of copying them, which halves the memory; the next score loads them again
+        if (nth < n - 1) w.postMessage({files: send});
+        else { // the last worker takes the files over instead of copying them, which saves memory; the next score loads them again
           w.postMessage({files: send}, Object.values(send).map(f => f.buffer));
           for (const k in send) delete files[k];
           loading = null;
