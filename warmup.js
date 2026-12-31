@@ -10,7 +10,7 @@ const WARMUP = [
    d: [7,7,7,7,7,5,4,2,0], b: [1,1,1,1,.5,.5,.5,.5,2], lines: [0], bpm: 94, start: 48, to: 50, from: 45},
   {id: 'viola', name: {en: 'Viola', he: 'ויולה'}, how: {en: '1 3 5 6 5 3 1 on the word “viola”, in one smooth line.', he: '1 3 5 6 5 3 1 על המילה ״ויולה״, בקו רצוף אחד.'},
    why: {en: 'It practises small jumps without gaps. The word starts on a narrow “i” and opens up.', he: 'התרגיל מאמן קפיצות קטנות בלי הפסקות ביניהן. המילה מתחילה ב־i צרה ונפתחת.'},
-   words: {en: 'viola _ _ _ _ _ _', he: 'ויולה _ _ _ _ _ _'},
+   words: {en: 'vi i o o o o la', he: 'וי אי או או או או לה'},
    d: [0,4,7,9,7,4,0], b: [1,1,1,1,1,1,3], lines: [0], bar: 3, bpm: 144, start: 48, to: 55, from: 46},
   {id: 'broccoli', name: {en: 'Broccoli', he: 'ברוקולי'}, how: {en: '5 4 3 2, then 4 3 2 1, smoothly. Then 1 3 5 8 5 3 1, short and light. All on one breath.', he: '5 4 3 2 ואז 4 3 2 1, בקו רצוף. אחר כך 1 3 5 8 5 3 1, קצר וקליל. הכול בנשימה אחת.'},
    why: {en: 'It switches from smooth to short notes and keeps the voice light and quick over an octave.', he: 'התרגיל עובר משירה קשורה לצלילים קצרים, ושומר על קול קליל וזריז לאורך אוקטבה.'},

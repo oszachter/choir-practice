@@ -1,7 +1,7 @@
 // Keeps the app on the device so it opens without internet. build.py fills in the file lists.
 // Only the app's own files are kept and replaced here. People's scores and settings are stored elsewhere and are never touched.
 'use strict';
-const VERSION = '967cf26085', FILES = {
+const VERSION = '6f9bd1cff7', FILES = {
  "add.html": "bfd4ea9e1180ef77",
  "add.js": "554b66d3c6ea86d5",
  "box.css": "0c5937b2319e275b",
@@ -31,7 +31,7 @@ const VERSION = '967cf26085', FILES = {
  "style.css": "d79188dd7b141f97",
  "version.js": "19c7fae103d8e901",
  "warmup.html": "343a4097766c8aa0",
- "warmup.js": "874883f8fe6a6c73"
+ "warmup.js": "22f2778d5f801749"
 }, READER = {
  "player/reader/part-00.js": "0f2667e219085a6e",
  "player/reader/part-01.js": "8327fb19f00ce8ce",
