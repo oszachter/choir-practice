@@ -192,6 +192,8 @@ function buildModel(tk, info, split, shared = []) {
   const ends = {}; // sung notes that follow each other without a rest are joined
   for (const p of played) if (!p.tied) for (const c of p.n.ch) (ends[c + '@' + Math.round(p.soundEnd)] ||= []).push(p.n.midi);
   for (const p of played) if (!p.tied) { const q = ends[p.n.ch[0] + '@' + Math.round(p.t0)]; p.joined = !!q; p.again = !!q?.includes(p.n.midi); }
+  const starts = new Set(played.filter(p => !p.tied).flatMap(p => p.n.ch.map(c => c + '@' + Math.round(p.t0))));
+  for (const p of played) if (!p.tied) p.leads = starts.has(p.n.ch[0] + '@' + Math.round(p.soundEnd)); // another note follows at once
   const events = [];
   for (const p of played) {
     events.push({t: p.t0, k: 2, p, sound: !p.tied});

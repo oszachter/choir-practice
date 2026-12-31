@@ -16,7 +16,7 @@ COMMON = {k: set(v.split()) for k, v in {
 }.items()}
 UNIT = 20  # a line is read at this many pixels per staff space
 TERMS = re.compile(
-    r"^(p+|f+|mp|mf|sfz?|sf+|fp|fz|rfz?|cresc\w*|cres|decresc\w*|dim|dimin\w*|rit|riten\w*|rall\w*|accel\w*|string\w*|tempo|poco|molto|sempre|"
+    r"^((?:m?[pf]+|e)?(?:cresc\w*|dim\w{0,7}|molto|poco|sub|subito|sostenuto)|meno|mosso|crescen|cendo|scendo|p+|f+|mp|mf|sfz?|sf+|fp|fz|rfz?|cresc\w*|cres|decresc\w*|dim|dimin\w*|rit|riten\w*|rall\w*|accel\w*|string\w*|tempo|poco|molto|sempre|"
     r"dolce|espr\w*|legato|marc\w*|staccato|ten|simile|solo|soli|tutti|unis\w*|div|divisi|ped|sotto|voce|"
     r"sopran\w*|alto|altos|tenor\w*|bass|basses|basso|baritone?|piano|[satb][12]?)$", re.I)
 
@@ -144,48 +144,100 @@ def words_of(found, back, ink, u):
     return out
 
 
-def words_from_right(found, back, ink, u):
-    """The same for Hebrew: syllables follow the notes from the left, and the letters in each go from the right."""
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], ink.astype(np.int8), [0]])))
-    blocks = []
-    for a, b in zip(edges[::2], edges[1::2]):
-        if blocks and a - blocks[-1][1] <= .45 * u:
-            blocks[-1][1] = int(b)
+def turned(image):
+    """A line of Hebrew under notes: the syllables follow the notes from the left, and the letters in each go from the right.
+    Puts the syllables in the order of the language, without the points and hyphens, as that is what an OCR has learned.
+    Returns (picture, [(left, right, hyphen after it)] of the syllables, [(left, right, syllable)] in the picture)"""
+    n, label, box, _ = cv2.connectedComponentsWithStats((image < 150).astype(np.uint8), connectivity=8)
+    bits = [(k, *map(int, box[k])) for k in range(1, n)]
+    tall = [b for b in bits if b[4] >= .7 * UNIT and b[3] < 3 * UNIT]
+    if not tall:
+        return None
+    high = float(np.median([b[4] for b in tall]))
+    feet = np.array([b[2] + b[4] for b in tall])
+    base = float(max(feet, key=lambda y: (abs(feet - y) <= 3).sum()))
+    keep, dash = [], []
+    for k, x, y, w, h, a in bits:
+        if h <= .35 * high and w >= max(1.2 * h, .25 * high) and base - .85 * high < y + h / 2 < base - .15 * high:
+            dash.append(x + w / 2)
+        elif h >= .35 * high and base - 1.7 * high < y < base - .3 * high and y + h > base - .8 * high and a > .03 * high ** 2:
+            if h >= .6 * high or y < base - .75 * high or h >= 1.3 * w:  # a letter, a yod, the leg of a he
+                keep.append((x, x + w, k))
+    out = []
+    for x0, x1, k in sorted(keep):
+        if out and x0 - out[-1][1] <= .45 * UNIT and not any(out[-1][1] - 2 < d < x0 + 2 for d in dash):
+            out[-1][1] = max(out[-1][1], x1)
+            out[-1][2].append(k)
         else:
-            blocks.append([int(a), int(b)])
-    out = {}
+            out.append([x0, x1, [k]])
+    if not out:
+        return None
+    rows = slice(max(0, int(base - 1.5 * high)), int(base + .55 * high))
+    row, spots, at = [np.full((len(image), UNIT), 255, np.uint8)], [], UNIT
+    more = [any(a[1] - 2 < d < b + 2 for d in dash) for a, b in zip(out, [o[0] for o in out[1:]] + [1e9])]
+    for i in range(len(out) - 1, -1, -1):
+        x0, x1, ks = out[i]
+        mine = cv2.dilate(np.isin(label[:, x0:x1], ks).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+        gap = 5 if i and more[i - 1] else UNIT + 2
+        row += [np.where(mine, image[:, x0:x1], 255).astype(np.uint8), np.full((len(image), gap), 255, np.uint8)]
+        spots.append((at, at + x1 - x0, i))
+        at += x1 - x0 + gap
+    picture = cv2.copyMakeBorder(np.hstack(row)[rows], 10, 10, 0, UNIT, cv2.BORDER_CONSTANT, value=255)
+    picture = cv2.GaussianBlur(cv2.resize(picture, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), (0, 0), 1)
+    return picture, [(x0, x1, m) for (x0, x1, _), m in zip(out, more)], [(1.5 * a, 1.5 * b, i) for a, b, i in spots]
+
+
+def words_from_right(found, sylls, spots):
+    """What was read in the picture of turned(), put back: [text, sureness, [(left, right) of each letter]] of every syllable, and hyphens"""
+    got = [[] for _ in sylls]
     for text, sure, boxes in found:
         for c, (a, b) in zip(text, boxes):
-            a, b = back(a), back(b)
-            k = max(range(len(blocks)), key=lambda j: min(b, blocks[j][1]) - max(a, blocks[j][0]), default=0)
-            w = out.setdefault(k, ['', sure, []])
-            w[0] += c
-            w[2].append(tuple(blocks[k]))
-    out = [out[k] for k in sorted(out)]
-    for w in out:  # the letters came in the order of the page
-        w[0] = re.sub('[\u0591-\u05c7]', '', w[0])[::-1]
-        w[2] = w[2][:1] * len(w[0])
-    return [w for w in out if w[0]]
+            if 'א' <= c <= 'ת':
+                i = max(spots, key=lambda s: min(s[1], b) - max(s[0], a))[2]
+                got[i].append((-(a + b) / 2, c, sure))
+    out = []
+    for (x0, x1, more), letters in zip(sylls, got):
+        text = ''.join(c for _, c, _ in sorted(letters))
+        if text:
+            out.append([text, float(np.mean([s for *_, s in letters])), [(x0, x1)] * len(text)])
+        if more:
+            out.append(['-', 90., [(x1, x1 + 1)]])
+    return out
 
 
 def language(images, ocr):
-    """All lines in the language of the page: told by its script, then by its commonest words."""
+    """All lines in the language of the page: told by its script, then by its commonest words. (words, whether they are ready) of each"""
     def sure(lines):
         found = [(len(w[0]), w[1]) for line in lines for w in line if re.search(r'[^\W\d_]', w[0])]
         return sum(n * c for n, c in found) / max(10, sum(n for n, _ in found))
 
+    def letters(line):
+        return sum(len(re.findall(r'[^\W\d_]', w[0])) for w in line)
+
     read = ocr(images, 'eng')
+    ready = [False] * len(read)
+    doubt = [k for k, line in enumerate(read) if sure([line]) < 55 and not chords(line)]
+    pictures = {k: turned(images[k]) for k in doubt}
+    pictures = {k: p for k, p in pictures.items() if p}
+    said = dict(zip(pictures, ocr([p[0] for p in pictures.values()], 'heb'))) if pictures else {}
+    if any(letters(v) > 4 and sure([v]) > max(55, sure([read[k]]) + 10) for k, v in said.items()):
+        heb = [k for k, v in said.items() if letters(v) > 1 and sure([v]) >= sure([read[k]]) - 10]
+        if sum(letters(said[k]) for k in heb) >= max(8, .2 * sum(letters(line) for k, line in enumerate(read) if k not in heb and not chords(line))):
+            other = [k for k, line in enumerate(read) if k not in heb and letters(line) > 1 and not chords(line)]
+            if other:  # Hebrew in Latin letters: its open syllables are most like Italian
+                for k, line in zip(other, ocr([images[k] for k in other], 'ita')):
+                    read[k] = line
+            for k in heb:
+                read[k], ready[k] = words_from_right(said[k], *pictures[k][1:]), True
+            return list(zip(read, ready))
     order = sorted(range(len(images)), key=lambda k: -images[k].shape[1])[:4]
     score = sure([read[k] for k in order])
-    if score < 60:
-        other = {lang: sure(ocr([images[k] for k in order], lang)) for lang in ('heb', 'rus')}
-        best = max(other, key=other.get)
-        if other[best] > score + 15:
-            return ocr(images, best)
+    if score < 60 and sure(ocr([images[k] for k in order], 'rus')) > score + 15:
+        return [(line, False) for line in ocr(images, 'rus')]
     said = [w for line in read for t in line for w in re.findall(r'[^\W\d_]+', t[0].lower())]
     votes = {lang: sum(w in words for w in said) for lang, words in COMMON.items()}
     best = max(votes, key=votes.get)
-    return read if best == 'eng' or votes[best] < 2 else ocr(images, best)
+    return [(line, False) for line in (read if best == 'eng' or votes[best] < 2 else ocr(images, best))]
 
 
 def heads(staff, to_input):
@@ -221,9 +273,9 @@ def find(image, staffs, to_input, ocr):
             if line:
                 jobs.append((r, i, half, u, int(xs[0]), *line[1:], line[0]))
     images = [j[-1] for j in jobs]
-    for (r, i, half, u, x0, back, ink, _), words in zip(jobs, language(images, ocr) if jobs else [], strict=True):
-        split = words_from_right if any('א' <= c <= 'ת' for w in words for c in w[0]) else words_of
-        words = [(t, c, [(x0 + a, x0 + b) for a, b in at]) for t, c, at in split(words, back, ink, u)]
+    for (r, i, half, u, x0, back, ink, _), (words, ready) in zip(jobs, language(images, ocr) if jobs else [], strict=True):
+        words = [(t, c, [(back(a), back(b)) for a, b in at]) for t, c, at in words] if ready else words_of(words, back, ink, u)
+        words = [(t, c, [(x0 + a, x0 + b) for a, b in at]) for t, c, at in words]
         if words:
             out[r][i]['lines'].append((half, words))
     return out
@@ -268,6 +320,12 @@ def pieces(word):
     return [*out, word[at:]]
 
 
+def chords(words):
+    """Is this line names of chords, as G(add9) A Bm over the piano?"""
+    those = [bool(CHORD.match(w[0])) for w in words if re.search(r'\w', w[0])]
+    return bool(those) and sum(those) >= .6 * len(those) and (len(those) > 1 or len(re.sub(r'\W', '', words[0][0])) > 1)
+
+
 def syllables(words):
     """[text, letter positions, hyphen after it, whole word] in reading order, without what isn't sung."""
     out = []
@@ -276,9 +334,8 @@ def syllables(words):
         return []
     if order:  # behind the names of the chords
         words = words[:len(' '.join(w[0] for w in words)[:order.start()].split())]
-    chords = [bool(CHORD.match(w[0])) for w in words if re.search(r'\w', w[0])]
-    if chords and sum(chords) >= .6 * len(chords) and (len(chords) > 1 or len(re.sub(r'\W', '', words[0][0])) > 1):
-        return []  # G(add9) A Bm, over the piano
+    if chords(words):
+        return []
     line = ''.join(w[0] for w in words)
     clear = sum(w[1] > 50 for w in words) > max(2, .25 * len(words)) or len(line) > 15 and len(re.findall(r"[^\W\d_]|[-',.]", line)) > .85 * len(line)
     for w, (text, sure, at) in enumerate(words):
@@ -416,7 +473,7 @@ def place(sylls, notes, u):
                 free = i == 0 or sylls[i - 1][2]
                 tries.append((best[i, j - 1] + skip[j - 1] * (.4 if free else 1), (0, 1, None)))
             if i:
-                tries.append((best[i - 1, j] + 5, (1, 0, None)))
+                tries.append((best[i - 1, j] + (8 if i > 1 and sylls[i - 2][2] else 5), (1, 0, None)))
             if i and j:
                 text, at, _, whole = sylls[i - 1]
                 if not notes[j - 1][3]:
@@ -447,6 +504,8 @@ def place(sylls, notes, u):
             out.append((t, bit, k < len(put) - 1 or more))
         if not put and out and at[0][0] - sylls[i - 1][1][-1][1] < 3 * u:  # no note for it: it goes with the one before
             t, bit, joined = out[-1]
+            if bit[-1] in ',.;!?' and len(text) < 3 and text.islower():  # not a word
+                continue
             out[-1] = (t, bit + ('' if joined else ' ') + text, more)
     near = sum(abs(notes[t][1] - min(max(notes[t][1], s[1][0][0] - u), s[1][-1][1] + u)) < 1.5 * u for t, s in zip([o[0] for o in out], sylls)) if len(out) == n else len(out) - 1
     return out, near / n
@@ -459,7 +518,7 @@ def align(symbols, staff):
     lines = [(half, words, syllables(words)) for half, words in staff['lines']]
     size = [sum(len(x[0]) for x in sylls) for *_, sylls in lines]
     for (half, words, sylls), n in zip(lines, size):
-        if n < 3 and max(size) > 4:  # what is left of a note or a mark
+        if max(size) > 4 and (n < 3 or n < .4 * max(size) and np.mean([w[1] for w in words]) < 60):  # what is left of a note or a mark
             continue
         notes = onsets(symbols, half)
         if half is None:

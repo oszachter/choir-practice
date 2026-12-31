@@ -4,7 +4,7 @@ import copy
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-ORDER = 'SMATRB'
+ORDER = 'WSMATRBG'
 
 
 def rank(v):

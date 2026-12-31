@@ -104,7 +104,17 @@ def lost(page, staffs, to_input):
 
 def regroup(page, staffs, to_input, make):
     """The systems as their lines show them, or None if the page does not show it clearly. make(staffs) is a system."""
-    flat = [(r, s) for r, row in enumerate(staffs) for s in row.staffs]
+    flat = []
+    for r, row in enumerate(staffs):
+        for i, s in enumerate(row.staffs):
+            halves = s.split() if s.is_grandstaff and i + 1 < len(row.staffs) else None
+            if halves:  # a piano in the middle of a choir: rather two singers that a pencil line joined
+                a, b = edges(s, to_input)
+                _, n, on = bond(page, a, b)
+                if n and on < .4 * n:
+                    flat += [(r, h) for h in halves]
+                    continue
+            flat.append((r, s))
     if len(flat) < 2:
         return None
     lines = [edges(s, to_input) for _, s in flat]
@@ -141,10 +151,27 @@ NAMES = {
     'T': 'tenor tenors tenore tenori ténor ténors tenöre ten t тенор טנור',
     'R': 'baritone baritones bariton baritono baryton bar',
     'B': 'bass basses basso bassi basse bässe bassus b бас בס',
+    'W': 'women frauen femmes donne נשים',
+    'G': 'men herren männer hommes uomini גברים',
+    'X': 'guitar gitarre guitare chitarra flute flöte flûte flauto violin violine violon violino cello oboe clarinet trumpet drums percussion גיטרה חליל כינור תופים',
 }
 KIND = {n: k for k, names in NAMES.items() for n in names.split()}
-FULL = {'S': 'Soprano', 'M': 'Mezzo-soprano', 'A': 'Alto', 'T': 'Tenor', 'R': 'Baritone', 'B': 'Bass'}
-ORDER = 'SMATRB'
+FULL = {'S': 'Soprano', 'M': 'Mezzo-soprano', 'A': 'Alto', 'T': 'Tenor', 'R': 'Baritone', 'B': 'Bass', 'W': 'Women', 'G': 'Men'}
+ORDER = 'WSMATRBGX'
+
+
+def close(word):
+    """The name that a word in front of a staff stands for, also with one letter misread"""
+    word = re.sub(r'[\W\d_]', '', word).lower()
+    if word in KIND or len(word) < 4:
+        return word
+    for name in KIND:
+        if len(name) > 3 and abs(len(name) - len(word)) < 2:
+            a = next((i for i, (x, y) in enumerate(zip(name, word)) if x != y), min(len(name), len(word)))
+            b = next((i for i, (x, y) in enumerate(zip(name[::-1], word[::-1])) if x != y), min(len(name), len(word)))
+            if a + b >= max(len(name), len(word)) - 1:
+                return name
+    return word
 
 
 def meaning(text):
@@ -154,7 +181,7 @@ def meaning(text):
         last = text.split()[-1:] if len(text.split()) == 2 else []  # "| Tenor": a bit of the bracket
         return meaning(last[0]) if last and len(last[0]) > 2 and len(text.split()[0]) < 3 else None
     word = m[2].replace('-', '').lower()
-    kind = KIND.get(word)
+    kind = KIND.get(close(word))
     if not kind or len(word) == 1 and m[2].islower() and word != 's':
         return None
     n = m[1] or m[3]
@@ -176,7 +203,7 @@ def labels(page, staffs, to_input, ocr):
             if u < 3 or part.shape[1] < 2 * u or part.shape[0] < 4 * u:
                 continue
             n, label, box, _ = cv2.connectedComponentsWithStats((part < 150).astype(np.uint8), connectivity=8)
-            good = [k for k in range(1, n) if box[k][3] <= 3 * u and box[k][2] <= 4 * u and box[k][4] > .02 * u * u and box[k][1] > 0 and box[k][1] + box[k][3] < len(part)]
+            good = [k for k in range(1, n) if box[k][3] <= 3 * u and box[k][2] <= (9 * u if .7 * u < box[k][3] < 2.4 * u and box[k][4] < .6 * box[k][2] * box[k][3] else 4 * u) and box[k][4] > .02 * u * u and box[k][1] > 0 and box[k][1] + box[k][3] < len(part)]
             tall = [k for k in good if box[k][3] >= .8 * u]
             if not tall:
                 continue
@@ -193,6 +220,12 @@ def labels(page, staffs, to_input, ocr):
     if jobs:
         for (r, i, _), words in zip(jobs, ocr([j[2] for j in jobs], 'eng'), strict=True):
             out[r][i] = ' '.join(w[0] for w in words) or None
+        rest = [j for j in jobs if not meaning(out[j[0]][j[1]] or '')]
+        for (r, i, _), words in zip(rest, ocr([j[2] for j in rest], 'heb') if rest else [], strict=True):
+            text = re.sub('[^א-ת]', '', ''.join(w[0] for w in words))
+            for t in (text, text[::-1]):  # the letters may come in the order of the page
+                if len(t) > 1 and close(t) in KIND:
+                    out[r][i] = close(t)
     return out
 
 
@@ -268,16 +301,57 @@ def segnos(strip, u):
     return out
 
 
+def unring(strip, u):
+    """Without the circles and boxes around bar numbers, and what was in them: [(x, picture)]"""
+    n, label, box, _ = cv2.connectedComponentsWithStats((strip < 150).astype(np.uint8), connectivity=8)
+    strip, inside = strip.copy(), []
+    for k in range(1, n):
+        x, y, w, h, a = (int(v) for v in box[k])
+        if 1.8 * u < h < 5.5 * u and .7 * h < w < 1.5 * h and a < .3 * w * h:
+            inner = label[y + int(.22 * h):y + int(.78 * h), x + int(.2 * w):x + int(.8 * w)]
+            if not (inner == k).any():
+                strip[cv2.dilate((label == k).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0] = 255
+                inside.append((x, alone(strip[y + int(.1 * h):y + int(.9 * h), x + int(.1 * w):x + int(.9 * w)], u)))
+    return strip, inside
+
+
+def alone(part, u):
+    """A number by itself, as the OCR likes it"""
+    f = 24 / u
+    return cv2.copyMakeBorder(cv2.resize(part, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC), 20, 20, 30, 30, cv2.BORDER_CONSTANT, value=255)
+
+
+def speeds(strip, u):
+    """Pictures of the numbers behind an equals sign"""
+    n, _, box, _ = cv2.connectedComponentsWithStats((strip < 150).astype(np.uint8), connectivity=8)
+    box = [tuple(int(v) for v in b) for b in box[1:]]
+    flat = [b for b in box if .35 * u < b[2] < 1.8 * u and b[3] < .4 * u and b[2] > 1.6 * b[3]]
+    out = []
+    for x, y, w, h, _ in flat:
+        if any(abs(p - x) < .35 * u and abs(r - w) < .4 * u and .15 * u < q - y < .8 * u for p, q, r, s, _ in flat):
+            end, digits = x + w, []
+            for b in sorted(box):
+                if b[0] >= end - 1 and b[0] - end < (1.3 if not digits else .6) * u and .8 * u < b[3] < 2.4 * u and b[2] < 2.2 * u and abs(b[1] + b[3] / 2 - y - .3 * u) < .9 * u:
+                    digits.append(b)
+                    end = b[0] + b[2]
+            if digits and end - digits[0][0] > 1 * u:
+                a, b = min(d[1] for d in digits), max(d[1] + d[3] for d in digits)
+                out.append(alone(strip[max(0, a - 2):b + 2, digits[0][0] - 1:end + 2], u))
+    return out
+
 def signs(page, staffs, to_input, ocr):
     """Per system {'numbers': [printed at its start], 'marks': [(what, where: 0 is its left end, 1 its right end)]}"""
-    out, jobs = [{'numbers': [], 'marks': []} for _ in staffs], []
+    out, jobs, small = [{'numbers': [], 'marks': []} for _ in staffs], [], []
     ends = [[e for s in row.staffs for e in edges(s, to_input)] for row in staffs]
     for r, all_of in enumerate(ends):
         top, last = all_of[0][0], all_of[-1][1]
         u = float(np.median(all_of[0][1][:, 1] - top[:, 1])) / 4
         left, right = float(top[0, 0]), float(top[-1, 0])
         floor = max([e[1][:, 1].max() for q in ends[:r] for e in q] + [0])
-        spots = [(max(floor + 1.5 * u, top[0, 1] - 9 * u), top[:, 1].min() - .3 * u, left - 5 * u, right + 2 * u, 1),
+        if not r and len(all_of) > 2:  # the tempo stands over the piano too
+            a = all_of[-2][0][0, 1] if staffs[r].staffs[-1].is_grandstaff else top[0, 1]
+            small += [(r, 'tempo', image) for image in speeds(page[int(max(0, a - 8 * u)):int(a), int(max(0, left - 2 * u)):int(right)], u)]
+        spots = [(max(floor + 1.5 * u, top[0, 1] - (13 if not r else 9) * u), top[:, 1].min() - .3 * u, left - 5 * u, right + 2 * u, 1),
                  (last[0, 1] + .4 * u, last[0, 1] + 5 * u, left - 4 * u, left + 4 * u, 0)]
         for a, b, x0, x1, over in spots:
             a, b, x0, x1 = (int(max(0, v)) for v in (a, b, x0, x1))
@@ -286,11 +360,21 @@ def signs(page, staffs, to_input, ocr):
                 continue
             if over:
                 out[r]['marks'] += [('segno', (x0 + x - left) / (right - left)) for x in segnos(strip, u)]
+            strip, rings = unring(strip, u)
+            small += [(r, 'numbers', image) for x, image in rings if x0 + x < left + 4 * u]
+            if over and not r:
+                small += [(r, 'tempo', image) for image in speeds(strip, u)]
             label, parts, other = clean(strip, u)
             for y in rows(parts, u, len(strip)):
                 line = line_image(strip, label, parts, other, y, u)
                 if line:
                     jobs.append((r, over, line[0], line[1], x0, u, left, right))
+    for (r, what, _), words in zip(small, ocr([s[2] for s in small], 'eng') if small else [], strict=True):
+        text = ''.join(w[0] for w in words).strip(' .,)(')
+        if text.isdigit() and what == 'numbers' and int(text) < 1000:
+            out[r]['numbers'].append(int(text))
+        elif text.isdigit() and what == 'tempo' and 30 <= int(text) <= 240:
+            out[r]['tempo'] = int(text)
     if jobs:
         for (r, over, _, back, x0, u, left, right), words in zip(jobs, ocr([j[2] for j in jobs], 'eng'), strict=True):
             text, at = '', []
@@ -305,6 +389,9 @@ def signs(page, staffs, to_input, ocr):
                     out[r]['numbers'].append(int(m[1]))
             if not over:
                 continue
+            m = re.search(r'[=:]\s*(?:c(?:a|irca)?\.?\s*)?(\d{2,3})(?!\d)', text)
+            if m and 30 <= int(m[1]) <= 240 and not r:
+                out[r]['tempo'] = int(m[1])
             for what, pattern in (('tocoda', r'\bto\s+(?:the\s+)?co[dp]a'), ('ds', r'\bD\W{1,2}S\b\.|\bD\W*S\W+al\b|\bdal\s+segno\b'), ('dc', r'\bD\.\s?C\.|\bD\W*C\W+al\b|\bda\s+capo\b'), ('coda', r'(?<!to )(?<!al )(?<!the )\bCO[DP]A'), ('fine', r'(?<!al )\bfine\b')):
                 for m in re.finditer(pattern, text, re.I):
                     out[r]['marks'].append((what, (at[m.start()] + at[m.end() - 1]) / 2))
@@ -317,14 +404,27 @@ def number(root, found):
     measures = parts[0].findall('measure')
     first = [i for i, m in enumerate(measures) if not i or m.find('print') is not None]
     if len(first) != len(found) or not any(found):
-        return 0
+        return
     votes = [n - i - 1 for i, f in zip(first, found) if f for n in set(f['numbers'])]
     best = max(set(votes), key=votes.count, default=0)
     if votes.count(best) < max(2, .5 * sum(bool(f and f['numbers']) for f in found)) or not -1 <= best < 400:
         best = 0
+    told = [(s, n - i - 1) for s, (i, f) in enumerate(zip(first, found)) if f for n in set(f['numbers'])]
+    offset, now = [best] * len(found), None
+    for s in range(len(found)):  # where two systems after each other say so, the count goes on from there
+        mine = {o for q, o in told if q == s}
+        after = min((q for q, _ in told if q > s), default=None)
+        sure = mine & ({o for q, o in told if q == after} | {best}) and mine
+        if sure:
+            now = best if best in sure else min(sure & {o for q, o in told if q == after}, key=abs, default=now)
+        offset[s] = best if now is None or best == 0 and not votes else now
+    if any(abs(o - best) > 6 for o in offset):
+        offset = [best] * len(found)
     for part in parts:
+        s = -1
         for i, m in enumerate(part.findall('measure')):
-            m.set('number', str(i + 1 + best))
+            s += i in first
+            m.set('number', str(i + 1 + offset[s]))
     said = {}
     for s, f in enumerate(found):
         size = (first + [len(measures)])[s + 1] - first[s]
@@ -333,13 +433,13 @@ def number(root, found):
             said.setdefault(what, []).append(first[s] + max(0, min(size - 1, k)))
     jump = [w for w in ('ds', 'dc') if w in said]
     if len(jump) != 1:
-        return best
+        return
     end = max(said[jump[0]])
     to, coda = [i for i in said.get('tocoda', []) if i < end], [i for i in said.get('coda', []) if i > end]
     segno = [i for i in said.get('segno', []) if i < end]
     fine = [i for i in said.get('fine', []) if i <= end]
     if jump[0] == 'ds' and not segno or bool(to) != bool(coda):
-        return best  # half of a jump would send the player to the wrong place
+        return  # half of a jump would send the player to the wrong place
     marks = [(end, 'D.S.' if jump[0] == 'ds' else 'D.C.', {'dalsegno': 'segno'} if jump[0] == 'ds' else {'dacapo': 'yes'})]
     if jump[0] == 'ds':
         marks.append((segno[0], 'segno', {'segno': 'segno'}))
@@ -360,4 +460,3 @@ def number(root, found):
         if text not in ('segno', 'coda'):  # these stand at the end of the bar
             at = next((k for k, e in enumerate(m) if e.tag == 'backup' or e.tag == 'barline' and e.get('location') != 'left'), len(m))
         m.insert(at, d)
-    return best

@@ -32,6 +32,7 @@ sys.modules['homr.download_utils'] = types.SimpleNamespace()
 sys.modules['homr.pdf_utils'] = types.SimpleNamespace(render_pdf_to_image=None)
 
 import lyrics  # noqa: E402
+import mend  # noqa: E402
 import systems  # noqa: E402
 import voices as singing  # noqa: E402
 from homr import main as homr_main  # noqa: E402
@@ -248,6 +249,37 @@ def has_music(measure):
     return any(s.rhythm.startswith(('note', 'rest', 'measureRest')) for c in measure for s in c)
 
 
+def is_long_rest(s):
+    return s.rhythm.startswith('rest_') and s.rhythm.endswith('m')
+
+
+def join_bars(bars):
+    """A stray line cut a bar in two in some voices: most others show how many bars there are, and how long they are."""
+    counts = collections.Counter(map(len, bars)).most_common(2)
+    if len(counts) < 2 or counts[0][1] == counts[1][1]:
+        return
+    n = counts[0][0]
+    good = [b for b in bars if len(b) == n]
+    want = []
+    for i in range(n):
+        lengths = [bar_length(b[i]) for b in good if has_music(b[i]) and bar_length(b[i])]
+        want.append(collections.Counter(lengths).most_common(1)[0][0] if lengths else None)
+
+    def off(b):
+        return sum(min(Fraction(1), abs(bar_length(x) - w)) for x, w in zip(b, want) if w and bar_length(x))
+
+    for b in bars:
+        while len(b) == n + 1:
+            tries = []
+            for i in range(n):
+                new = b[:i] + [[c for c in b[i] if not is_end(c)] + [c for c in b[i + 1] if not c[0].rhythm.startswith('timeSig')]] + b[i + 2:]
+                tries.append((off(new), -i, new))
+            cost, _, new = min(tries, key=lambda t: t[:2])
+            if cost > Fraction(1, 4):
+                break
+            b[:] = new
+
+
 def tidy_system(layout, voices):
     """Joins bars that a stray line cut in two, and fills up parts where a bar is still missing."""
     bars = []
@@ -258,7 +290,13 @@ def tidy_system(layout, voices):
         elif ms and not is_end(ms[-1][-1]):
             ms[-1] = ms[-1] + [[EncodedSymbol('barline')]]
         bars.append(ms)
-    long_rest = any(s.rhythm.startswith('rest_') and s.rhythm.endswith('m') for v in voices for s in v)
+    calm = {len(b) for v, b in zip(voices, bars) if not any(is_long_rest(s) for s in v)}
+    for b in bars:  # a rest over several bars where the others have as many bars without it: only a bar's rest
+        if len(b) in calm:
+            for c in (c for m in b for c in m):
+                c[:] = [EncodedSymbol('rest_1', s.pitch, s.lift, s.articulation, s.slur, s.position) if is_long_rest(s) else s for s in c]
+    join_bars(bars)
+    long_rest = any(is_long_rest(s) for b in bars for m in b for c in m for s in c)
     if len({len(b) for b in bars}) > 1 and not long_rest:
         usual = collections.Counter(n for b in bars for n in map(bar_length, b) if n).most_common(1)
         usual = usual[0][0] if usual else Fraction(1)
@@ -267,8 +305,9 @@ def tidy_system(layout, voices):
             i = 0
             while len(b) > least and i + 1 < len(b):
                 x, y = bar_length(b[i]), bar_length(b[i + 1])
-                if x and y and x + y == usual:
-                    b[i:i + 2] = [[c for c in b[i] if not is_end(c)] + b[i + 1]]
+                there = {bar_length(o[i]) for o in bars if len(o) == least and has_music(o[i])} if i < least else set()
+                if x and y and (x + y == usual or x + y in there and x not in there):
+                    b[i:i + 2] = [[c for c in b[i] if not is_end(c)] + [c for c in b[i + 1] if not c[0].rhythm.startswith('timeSig')]]
                 i += 1
         most = max(map(len, bars))
         for b, grand in zip(bars, layout, strict=True):
@@ -370,6 +409,31 @@ def signs_of(pages):
     return [s[5] if len(s) > 5 else None for page in pages for s in page]
 
 
+def last_steps(root, pages):
+    """Repairs, bar numbers, jumps and the tempo. Returns the numbers of the bars that still don't add up."""
+    signs = signs_of(pages)
+    mend.everything(root, next((s['tempo'] for s in signs if s and s.get('tempo')), None))
+    odd = check(root)
+    systems.number(root, signs)
+    numbers = [m.get('number') for m in root.find('part').findall('measure')]
+    return [int(numbers[i - 1]) for i in odd]
+
+
+def only_singers(pages):
+    """A line for a guitar over the singers is mostly chords, not notes: leaves it out."""
+    out = []
+    for page in pages:
+        rows = []
+        for s in page:
+            s = [*s, None, None, None, None][:6]
+            keep = [i for i in range(len(s[0])) if not (s[3] and s[3][i] and s[3][i][0] == 'X')]
+            if keep and len(keep) < len(s[0]):
+                s[:5] = tuple(s[0][i] for i in keep), *([x[i] for i in keep] if x else x for x in s[1:5])
+            rows.append(tuple(s))
+        out.append(rows)
+    return out
+
+
 def plain_clefs(found):
     """An 8 under one bass clef among many was not there."""
     clefs = [s for _, _, vs, *_ in found for v in vs for s in v if s.rhythm.startswith('clef_F4')]
@@ -387,6 +451,10 @@ def by_singer(pages, title):
     for _, row, vs, _, names, printed in found:
         single = [i for i, grand in enumerate(row) if not grand]
         rows.append(([(printed or [[]] * len(row))[i] or [n for n in [(names or [None] * len(row))[i]] if n] for i in single], [(clef_of(vs[i]) or [''])[0] for i in single]))
+    kinds = {n[0] for names, _ in rows for name in names for n in name}
+    for both, two in (('W', 'SA'), ('G', 'TB')):  # "Women" where they sing together, "Soprano" and "Alto" elsewhere
+        if both in kinds and set(two) <= kinds:
+            rows = [([[(k, None) for k in two] if name == [(both, None)] else name for name in names], clefs) for names, clefs in rows]
     roles = singing.cast(rows)
     if not roles:
         return None
@@ -418,13 +486,12 @@ def by_singer(pages, title):
     singing.divide(root, people, [{p: group for group in staffs for p in group} for staffs in full])
     for (kind, k), tag in zip(people, root.findall('part-list/score-part/part-name')):
         tag.text = systems.FULL[kind] + (f' {k}' if k else '')
-    unsure = check(root)
-    first = systems.number(root, signs_of(pages))
-    return ET.tostring(root, encoding='unicode'), {'unsure': [n + first for n in unsure], 'shared': [], 'hidden': True}
+    unsure = last_steps(root, pages)
+    return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': [], 'hidden': True}
 
 
 def finish_pages(pages, title):
-    pages, left_out = without_extra_parts(pages)
+    pages, left_out = without_extra_parts(only_singers(pages))
     found = [(n, *s[:2], *[*s[2:], None, None][:2]) for n, page in enumerate(pages) for s in page]
     if not found:
         return '', {}
@@ -460,9 +527,8 @@ def finish_pages(pages, title):
     root = gen.generate_xml(gen.XmlGeneratorArguments(False, None, None), [[x for page in v.values() for x in sp._clean_up_voice(page)] for v in voices], title)
     name_parts(root, layout, {k: clef_of(v) for k, v in clefs.items()})
     lyrics.write(root)
-    unsure = check(root)
-    first = systems.number(root, signs_of(pages))
-    return ET.tostring(root, encoding='unicode'), {'unsure': [n + first for n in unsure], 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in found}) > 1, 'left_out': left_out}
+    unsure = last_steps(root, pages)
+    return ET.tostring(root, encoding='unicode'), {'unsure': unsure, 'shared': shared_bars(root, merged, len(placed)), 'hidden': len({row for _, row, *_ in found}) > 1, 'left_out': left_out}
 
 
 def check(root):

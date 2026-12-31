@@ -73,7 +73,7 @@ class Player {
     g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(peak, when + (kind === 'voice' ? legato ? .06 : .05 : .004));
     src.connect(g).connect(cut).connect(this.gains[ch]); src.start(when, legato ? again ? .2 : 0.5 : 0);
     const tone = {
-      stop: t => { const r = kind === 'voice' ? .05 : .09; g.gain.setTargetAtTime(0, t, r); src.stop(t + r * 7); },
+      stop: (t, leads) => { if (leads && kind === 'voice') t += .02; const r = kind === 'voice' ? .05 : .09; g.gain.setTargetAtTime(0, t, r); src.stop(t + r * 7); },
       cut: () => { const t = this.ctx.currentTime; cut.gain.setTargetAtTime(0, t, .025); src.stop(t + .2); }, // also when it is still to come
     };
     this.tones.add(tone); src.onended = () => { this.tones.delete(tone); cut.disconnect(); };
@@ -127,7 +127,7 @@ class Player {
       if (w > this.horizon) return;
       this.idx++;
       if (e.k === 2 && e.sound) this.live.set(e.p, e.p.n.ch.map(c => this.tone(e.p.n.midi, c, w, e.p.n.ch.length > 1 ? .7 : 1, e.p.joined, e.p.again)));
-      if (e.k === 0) { this.live.get(e.p)?.forEach(x => x.stop(w)); this.live.delete(e.p); }
+      if (e.k === 0) { this.live.get(e.p)?.forEach(x => x.stop(w, e.p.leads)); this.live.delete(e.p); }
       if (e.k) this.visual.push({w, e});
     }
   }
